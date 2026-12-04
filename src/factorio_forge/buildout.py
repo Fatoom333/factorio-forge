@@ -381,7 +381,7 @@ def write_draft(reviewed, folder: Path) -> dict:
         plan_path = folder / "plan.json"
         plan_path.write_text(json.dumps(drafted.plan, indent=1, ensure_ascii=False), encoding="utf-8")
         out = {"plan": str(plan_path), "blocks": len(drafted.plan["blocks"]),
-               "issues": list(drafted.issues), "blueprint": None, "problems": None}
+               "issues": list(drafted.issues), "outputs": list(drafted.outputs), "blueprint": None, "problems": None}
         best = chain.best_attempt(attempts)
         if best is not None:
             slug = re.sub(r"[^A-Za-z0-9._-]+", "-", best.result.label).strip("-.") or "layout"

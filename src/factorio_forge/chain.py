@@ -22,6 +22,11 @@ merged onto its belt (`onto`): a raw plate arrives as a belt head beside the
 port, a product comes from its own out port. When the routed good's belt
 already fills both lanes, the two are joined instead (a lane each).
 
+Ports that carry several products. A recipe with several solid results puts
+them on one out belt. One good wanted at one port is sorted off it by a split
+with a `filter`; the rest goes on to an open belt end the player takes it from
+(`Draft.outputs`). More than that is left to the player.
+
 Rows. A stage gets as few rows as keep its machines fed; a stage of several
 rows is mirrored, and its input ports repeat (one per row pair).
 
@@ -41,6 +46,8 @@ from pathlib import Path
 from draftsman.data import recipes as recipe_data
 
 from . import bom, insert, layout, request, rows
+from .inspection import STEP
+from .route import sort_lanes
 from .categories import primary_category
 
 # Preferred tiers when the player's game says nothing about what is unlocked.
@@ -57,6 +64,7 @@ _COLUMN_GAP = 16
 _PER_LINK_GAP = 3
 _HEAD_DISTANCE = 6
 _FEEDER_SPREAD = 15
+_SURPLUS_DISTANCE = 4  # how far past a mixed out port the belt of the goods nobody here takes ends
 
 
 class ChainError(Exception):
@@ -123,6 +131,7 @@ class Draft:
     assumptions: list[str] = field(default_factory=list)
     links: list["Link"] = field(default_factory=list)
     reused: list[str] = field(default_factory=list)
+    outputs: list[str] = field(default_factory=list)  # byproducts left at an open belt end for the player
 
 
 # --------------------------------------------------------------------------
@@ -429,7 +438,30 @@ def wire(stages: list[Stage], boundary: set[str], issues: list[str]) -> tuple[li
                     joins.remove(j)
                     if isinstance(j.second, Feed) and j.second in feeds:
                         feeds.remove(j.second)
-    return [l for l in links.values() if l.ends], feeds, joins
+    kept = [l for l in links.values() if l.ends]
+    for (stage, port), group in _mixed_ports(kept).items():
+        if _sorted_off(group):
+            continue
+        users = ", ".join(f"{l.item} to stage {c.index} port {p.index}" for l in group for c, p in l.ends)
+        issues.append(
+            f"stage {stage} ({group[0].producer.recipe}) port {port} carries {', '.join(sorted(group[0].out.items))} on one "
+            f"belt and only one good for one in port is sorted off it; sort it by hand ({users}): a filter "
+            "splitter per good, the rest to a belt end you take")
+    return kept, feeds, joins
+
+
+def _mixed_ports(links: list[Link]) -> dict[tuple[int, int], list[Link]]:
+    """The links leaving each out belt that carries more than one good."""
+    found: dict[tuple[int, int], list[Link]] = {}
+    for link in links:
+        if link.out.kind == "belt" and len(link.out.items) > 1:
+            found.setdefault((link.producer.index, link.out.index), []).append(link)
+    return found
+
+
+def _sorted_off(group: list[Link]) -> bool:
+    """One good for one in port: `to_plan` sorts it off its mixed belt with a filter splitter."""
+    return len(group) == 1 and group[0].mode == "to" and len(group[0].ends) == 1
 
 
 # --------------------------------------------------------------------------
@@ -594,6 +626,7 @@ def to_plan(stages: list[Stage], links: list[Link], feeds: list[Feed], joins: li
                            for k, v in spec.effects.items()}
 
     connections = plan["connections"]
+    sorted_off = {id(g[0]) for g in _mixed_ports(links).values() if _sorted_off(g)}
     # nearer users first: short links get their straight tiles before the long ones go round
     for link in sorted((l for l in links if l.mode == "to"), key=lambda l: (_reach(l), l.producer.index, l.item)):
         ends = sorted(link.ends, key=lambda e: (e[0].column, abs(_absolute(*e)[1] - _absolute(link.producer, link.out)[1])))
@@ -602,6 +635,18 @@ def to_plan(stages: list[Stage], links: list[Link], feeds: list[Feed], joins: li
             conn["kind"] = "pipe"  # a fluid used by several stages: one trunk, a branch to each
         targets = [{"block": c.index, "port": p.index} for c, p in ends]
         conn["to"] = targets if len(targets) > 1 else targets[0]
+        if id(link) in sorted_off:
+            # A filter splitter takes the good off; the rest goes on to an open end the player takes it from.
+            x, y = _absolute(link.producer, link.out)
+            dx, dy = STEP[link.out.direction]
+            rest = link.out.items - {link.item}
+            conn["from"]["items"] = sorted(link.out.items)
+            conn["to"] = [{"at": [x + dx * _SURPLUS_DISTANCE, y + dy * _SURPLUS_DISTANCE],
+                           "direction": link.out.direction,
+                           "items": list(sort_lanes(link.out.lanes, link.item, keep=False)),
+                           "rate": _up(sum(link.producer.line.outputs.get(g, 0.0) for g in rest))},
+                          targets[0]]
+            conn["filter"] = link.item
         connections.append(conn)
     number: dict[tuple[int, int], int] = {}
 
@@ -676,7 +721,14 @@ def draft(spec: request.Spec, *, tweaks: Tweaks | None = None, spread: int = _FE
         for note in stage.notes:
             if note.startswith("a row holds more"):
                 issues.append(f"stage {stage.index} ({stage.recipe}): {note}")
-    return Draft(plan, stages, issues, assumed + [a for a in reviewed.assumptions if a.startswith("machines:")], links, reused)
+    outputs = [
+        f"{', '.join(sorted(set(c['from']['items']) - {c['filter']}))} from stage {c['from']['block']} "
+        f"({stages[c['from']['block']].recipe}), about {c['to'][0]['rate']:.3g}/s, leaves by the belt end at "
+        f"{tuple(c['to'][0]['at'])}: take it away, or the stage stops"
+        for c in plan["connections"] if "filter" in c
+    ]
+    return Draft(plan, stages, issues, assumed + [a for a in reviewed.assumptions if a.startswith("machines:")], links,
+                 reused, outputs)
 
 
 # --------------------------------------------------------------------------
@@ -905,6 +957,8 @@ def run(args) -> int:
         for a in attempts:
             for p in a.problems:
                 print(f"  {p}")
+    for line in result_draft.outputs:
+        print(f"output: {line}")
     for issue in result_draft.issues:
         print(f"left to you: {issue}")
     print(f"took {time.monotonic() - started:.1f} s")

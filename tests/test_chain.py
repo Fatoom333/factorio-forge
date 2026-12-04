@@ -306,6 +306,42 @@ class TestPlanShape:
                              {"belt": "b", "inserter": "i", "long_inserter": "l", "pole": "p"}, "t")
         assert plan["sources"] == [{"id": "a-b-in-0-0", "block": 0, "port": 0, "items": ["a", "b"], "rate": 3.0}]
 
+    @staticmethod
+    def mixed(*made):
+        """A stage whose one out port carries every good of `made` on one lane."""
+        out = chain.Port(1, "belt", "out", frozenset(made), ("", "+".join(made)), 9, 6, 4, 1.0)
+        return stage(0, "m", {"raw": 1}, {g: 1.0 for g in made}, [in_port(0, "raw"), out])
+
+    def drafted(self, stages, target):
+        issues: list[str] = []
+        links, feeds, joins = chain.wire(stages, {"raw"}, issues)
+        chain.lay_out(stages, links)
+        spec = request.parse({"targets": [{"item": target, "per_second": 1}]})
+        tiers = {"belt": "b", "inserter": "i", "long_inserter": "l", "pole": "p"}
+        return chain.to_plan(stages, links, feeds, joins, spec, tiers, "t"), issues
+
+    @pytest.mark.parametrize("made", [("x", "slag"), ("x", "slag", "dust")])
+    def test_a_good_on_a_mixed_port_is_sorted_off_and_the_rest_ends_open(self, made) -> None:
+        user = stage(1, "u", {"x": 1}, {"z": 1}, [in_port(0, "x"), out_port(1, "z")])
+        maker = self.mixed(*made)
+        plan, issues = self.drafted([maker, user], "z")
+        (conn,) = [c for c in plan["connections"] if c.get("filter")]
+        assert conn["filter"] == "x" and conn["from"] == {"block": 0, "port": 1, "items": sorted(made)}
+        rest, branch = conn["to"]
+        assert branch == {"block": 1, "port": 0}
+        assert rest["items"] == ["", "+".join(made[1:])] and rest["rate"] == len(made) - 1
+        x, y = chain._absolute(maker, maker.ports[1])
+        assert rest["direction"] == 4 and rest["at"] == [x + chain._SURPLUS_DISTANCE, y]
+        assert not issues
+
+    def test_a_mixed_port_with_two_wanted_goods_is_left_by_hand(self) -> None:
+        users = [stage(i, f"u{i}", {g: 1}, {f"z{i}": 1}, [in_port(0, g), out_port(1, f"z{i}")])
+                 for i, g in ((1, "x"), (2, "slag"))]
+        plan, issues = self.drafted([self.mixed("x", "slag"), *users], "z1")
+        assert not [c for c in plan["connections"] if c.get("filter")]
+        (issue,) = issues
+        assert "slag, x on one belt" in issue and "by hand" in issue and "slag to stage 2 port 0" in issue
+
 
 # --------------------------------------------------------------------------
 # the whole thing, on the active data

@@ -50,6 +50,10 @@ source fills the lane on its own side. Every junction place is estimated
 first and the nearest few (`candidates`) are routed in full; the cheapest
 wins. A split or a join is all or nothing.
 
+A split of two destinations may sort (`filter`): its splitter sends that one
+item to the branch and everything else on along the trunk -- how a consumer
+takes one good off an out port that carries several.
+
 ## Lanes
 
 A straight belt, a curve and an underground pair all keep the left lane on
@@ -72,7 +76,7 @@ The checker walks the same `range(1, reach + 1)`.
 
 ## Not done
 
-Balancers, splitter priority and filters, swapping the lanes of a belt already
+Balancers, splitter priority, filters beyond one sorting split, swapping the lanes of a belt already
 laid, ripping up other routes, map terrain, pipe
 throughput beyond a rough fact (`route_trunk`), pieces larger than one tile (bar a two-tile splitter).
 Routes go greedily in plan order: an earlier one is an obstacle for a later
@@ -181,6 +185,8 @@ class Piece:
     io_type: str | None = None  # "input" / "output" for underground belts
     # A splitter's second tile; (x, y) is its half on the route's path, so the path reads on through it.
     other: tuple[int, int] | None = None
+    # A sorting splitter: (item, side) -- that item leaves by the output on `side`, everything else by the other.
+    sort: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -270,6 +276,8 @@ class SplitSpec:
     splitter: str
     turn_cost: float = DEFAULT_TURN_COST
     hop_cost: float = DEFAULT_HOP_COST
+    # With two goals: the item the splitter sends to goals[1] alone; goals[0] gets everything else.
+    filter: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1281,6 +1289,13 @@ def lanes_at(result: RouteResult, index: int) -> tuple[str, str]:
     return lanes[0], lanes[1]
 
 
+def sort_lanes(lanes: tuple[str, str], item: str, keep: bool) -> tuple[str, str]:
+    """Lanes past a sorting splitter: only `item` on the filtered side (keep), everything but it on the other."""
+    def one(lane: str) -> str:
+        return "+".join(p for p in lane.split("+") if p and (p == item) == keep)
+    return one(lanes[0]), one(lanes[1])
+
+
 def _items_of(point: Endpoint) -> set[str]:
     return {part for lane in point.items for part in _carries(lane)}
 
@@ -1340,7 +1355,9 @@ def route_split(spec: SplitSpec, grid: Grid, max_nodes: int = DEFAULT_MAX_NODES,
                 return fail_all(f"split tile {_where(at)} is not a straight belt of the route", at)
             options = [(0, index, side)]
         else:
-            options = [(pos, i, side) for pos, r in enumerate(placed) for i in straight_pieces(r) for side in _SIDES]
+            # A sorting splitter is not the trunk's last piece: past it the trunk shows what the filter leaves.
+            options = [(pos, i, side) for pos, r in enumerate(placed) for i in straight_pieces(r) for side in _SIDES
+                       if not (spec.filter and i == len(r.pieces) - 1)]
 
         kept, blocked = [], None
         for pos, i, side in options:
@@ -1348,7 +1365,10 @@ def route_split(spec: SplitSpec, grid: Grid, max_nodes: int = DEFAULT_MAX_NODES,
             tile, d = (piece.x, piece.y), piece.direction
             o = side_tile(tile, d, side)
             b = _step(o, d)
-            branch = RouteSpec(f"{spec.id}/{k}", "belt", Endpoint(*b, d, lanes_at(placed[pos], i), goal.rate),
+            carried = lanes_at(placed[pos], i)
+            if spec.filter:
+                carried = sort_lanes(carried, spec.filter, keep=True)
+            branch = RouteSpec(f"{spec.id}/{k}", "belt", Endpoint(*b, d, carried, goal.rate),
                                goal, spec.surface, spec.underground, tuple(spec.vias[k]), **costs)
             rules = _Rules(branch, trial)
             why = next(((t, r) for t in (o, b) for r in [rules.tile(t)] if r is not None), None)
@@ -1364,7 +1384,7 @@ def route_split(spec: SplitSpec, grid: Grid, max_nodes: int = DEFAULT_MAX_NODES,
         best, first_failure = None, None
         for _, (pos, i, side, tile, o, branch) in kept:
             d = placed[pos].pieces[i].direction
-            splitter = Piece(spec.splitter, *tile, d, other=o)
+            splitter = Piece(spec.splitter, *tile, d, other=o, sort=(spec.filter, side) if spec.filter else None)
             trial2 = trial.copy()
             trial2.add([splitter])
             result = route(branch, trial2, max_nodes)
@@ -1393,6 +1413,9 @@ def route_split(spec: SplitSpec, grid: Grid, max_nodes: int = DEFAULT_MAX_NODES,
         trial2.add(result.pieces)
         trial = trial2
         placed.append(result)
+    if spec.filter:
+        # Past its splitter the trunk carries what the filter leaves; a merge onto it lands there.
+        base.lanes = sort_lanes(lanes_at(base, len(base.pieces) - 1), spec.filter, keep=False)
 
     if len(spec.goals) >= 3:
         n = len(spec.goals)

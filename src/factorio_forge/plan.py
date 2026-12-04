@@ -49,7 +49,9 @@ are named by their index in the block's report. Belt and pipe prototypes not
 named come from the blocks at either end.
 
 A belt connection may also split (`to` is a list: one splitter per extra
-destination, sub-routes `<id>/0`, `<id>/1`, ...), merge (`onto` instead of
+destination, sub-routes `<id>/0`, `<id>/1`, ...; with two destinations,
+`"filter": "<item>"` sends only that item to the second and the rest to the
+first), merge (`onto` instead of
 `to`: side-loaded onto a lane of an earlier route, the route into an in port,
 or a belt at a tile) or join two sources a lane each (`from` is a list of
 two). A pipe connection branches the same way (`to` is a list: the first
@@ -73,6 +75,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from draftsman.data import entities as entity_data
+from draftsman.data import items as item_data
 
 from . import fluids, inspection, lanes, layout, power, route, rows
 from .layout import LayoutError, crafts_per_second
@@ -317,7 +320,7 @@ def _link_failures(link: power.Link, report: dict) -> None:
 # connections
 # --------------------------------------------------------------------------
 
-_CONNECTION_FIELDS = {"id", "kind", "from", "to", "onto", "split", "splitter", "belt", "underground", "pipe",
+_CONNECTION_FIELDS = {"id", "kind", "from", "to", "onto", "split", "splitter", "filter", "belt", "underground", "pipe",
                       "pipe_to_ground", "via", "turn_cost", "hop_cost"}
 _PORT_FIELDS = {"block", "port", "items"}
 _POINT_FIELDS = {"at", "direction", "items", "rate"}
@@ -597,7 +600,7 @@ def _resolve_connection(conn, ident: str, index: int, built: list[BuiltBlock], s
         return _resolve_merge(conn, ident, index, built, survey)
     if isinstance(conn["from"], list):
         return _resolve_join(conn, ident, built)
-    for field_ in ("split", "splitter"):
+    for field_ in ("split", "splitter", "filter"):
         if field_ in conn:
             raise PlanError(f"'{field_}' belongs to a split, whose 'to' is a list")
 
@@ -625,7 +628,7 @@ _LANE_JOIN_IS_FOR_BELTS = "a lane join is for belts; a second pipe source of the
 
 def _resolve_trunk(conn: dict, ident: str, source, goals, kinds, protos, vias) -> route.TrunkSpec:
     """One pipe source to several destinations of one fluid (`to` is a list)."""
-    for field_ in ("split", "splitter"):
+    for field_ in ("split", "splitter", "filter"):
         if field_ in conn:
             raise PlanError(f"'{field_}' belongs to a belt split; pipes branch on their own")
     kind = _kind_of(conn, kinds)
@@ -645,7 +648,7 @@ def _resolve_trunk(conn: dict, ident: str, source, goals, kinds, protos, vias) -
 def _resolve_tap(conn: dict, ident: str, index: int, survey: "_Routes", source, source_protos,
                  onto: dict) -> route.TapSpec:
     """A pipe source that joins a pipe route laid earlier (`onto` names the route, or the in port it ends at)."""
-    for field_ in ("split", "splitter"):
+    for field_ in ("split", "splitter", "filter"):
         if field_ in conn:
             raise PlanError(f"'{field_}' belongs to a belt split; pipes branch on their own")
     if "lane" in onto or "at" in onto:
@@ -721,8 +724,18 @@ def _resolve_split(conn: dict, ident: str, built: list[BuiltBlock]) -> route.Spl
         if not isinstance(entry, dict) or set(entry) - {"at", "side"} or entry.get("side") not in ("left", "right"):
             raise PlanError("a 'split' entry is {\"at\": [x, y], \"side\": \"left\" | \"right\"}")
         fixed.append((_tile(entry.get("at"), "split at"), entry["side"]))
+    sort = conn.get("filter")
+    if sort is not None:
+        carried = {part for lane in source.items for part in lane.split("+") if part}
+        if not isinstance(sort, str) or len(goals) != 2:
+            raise PlanError("'filter' names one item and goes with a split of two destinations")
+        if sort not in item_data.raw:
+            raise PlanError(f"'filter' names {sort!r}, which is not an item of the active data")
+        if carried and sort not in carried:
+            raise PlanError(f"'filter' names {sort}, which the source does not carry")
+        goals[1] = _sized(goals[1], [dataclasses.replace(source, items=(sort,))], built)
     return route.SplitSpec(ident, "belt", source, tuple(goals), tuple(vias), tuple(fixed), surface, underground,
-                           splitter, **_costs(conn))
+                           splitter, **_costs(conn), filter=sort)
 
 
 def _resolve_merge(conn: dict, ident: str, index: int, built: list[BuiltBlock], survey: _Routes) -> Spec:
@@ -735,7 +748,7 @@ def _resolve_merge(conn: dict, ident: str, index: int, built: list[BuiltBlock], 
         raise PlanError(f"'onto' has unknown field(s) {', '.join(sorted(unknown))}")
     if source_kind == "pipe" or conn.get("kind") == "pipe":
         return _resolve_tap(conn, ident, index, survey, source, source_protos, onto)
-    for field_ in ("split", "splitter"):
+    for field_ in ("split", "splitter", "filter"):
         if field_ in conn:
             raise PlanError(f"'{field_}' belongs to a split, whose 'to' is a list")
     named = [k for k in ("route", "at") if k in onto] + (["port"] if "block" in onto or "port" in onto else [])
@@ -783,7 +796,7 @@ def _resolve_merge(conn: dict, ident: str, index: int, built: list[BuiltBlock], 
 
 
 def _resolve_join(conn: dict, ident: str, built: list[BuiltBlock]) -> route.JoinSpec:
-    for field_ in ("split", "splitter"):
+    for field_ in ("split", "splitter", "filter"):
         if field_ in conn:
             raise PlanError(f"'{field_}' belongs to a split, whose 'to' is a list")
     raws = conn["from"]
@@ -883,6 +896,8 @@ def _place(blueprint, pieces: list[route.Piece]) -> None:
             entity = blueprint.entities.append(piece.name, position=centre, direction=piece.direction)
             if set(inspection.Layout.tiles_of(entity)) != {(piece.x, piece.y), piece.other}:
                 raise route.RouteError(f"{piece.name} at {centre} does not cover the tiles the router chose")
+            if piece.sort:
+                entity.filter, entity.output_priority = piece.sort
             continue
         kwargs = {"tile_position": (piece.x, piece.y)}
         if piece.io_type:

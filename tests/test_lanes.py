@@ -148,6 +148,22 @@ class TestRules:
         assert items_at(lane_map, (4, 1)) == ({"a"}, {"b"})
         assert lane_codes(result) == []
 
+    @pytest.mark.parametrize("side", ["left", "right"])
+    def test_a_filter_splitter_sends_its_item_one_way_and_the_rest_the_other(self, side: str) -> None:
+        _, _, splitter = prototypes.belt_set()
+        a, b, c = sorted(items.raw)[:3]  # a filter names a real item; the tracer only moves names
+        inputs = [{"at": [0, 0], "items": [a, f"{a}+{b}+{c}"]}]
+        sorter = {"name": splitter, "position": [2, 0], "direction": EAST}
+        result = built(line(0, 1, 0) + [sorter] + line(3, 4, 0) + line(3, 4, 1), inputs)
+        (placed,) = [e for e in result.blueprint.entities if e.name == splitter]
+        placed.filter, placed.output_priority = a, side
+        lane_map = traced(result, inputs)
+        # Travelling east, the left output is the north one (y = 0).
+        kept, rest = ((4, 0), (4, 1)) if side == "left" else ((4, 1), (4, 0))
+        assert items_at(lane_map, kept) == ({a}, {a})
+        assert items_at(lane_map, rest) == (set(), {b, c})
+        assert lane_map.unchecked == []
+
     def test_lane_of_point_agrees_with_the_arm_fitting(self) -> None:
         name = prototypes.inserter_reaching(1)
         arm = rows.fit_arm(name, "output", 3)

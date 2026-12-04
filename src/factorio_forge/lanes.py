@@ -27,7 +27,8 @@ entrance into its exit). How the receiving node takes that push:
 - from a side, onto an underground exit: not tracked.
 
 A splitter sends each input half's left lane to the left lane of both outputs,
-and the same for the right. Items come on from a `Feed` (a point start or a
+and the same for the right; with a filter and an output side, the filtered
+item leaves only by that side and everything else only by the other. Items come on from a `Feed` (a point start or a
 plan's `inputs`), from an inserter's drop -- what a machine makes, what it took
 off another belt, or something unknown -- from a drill, and as "unknown" at a
 belt head that starts at the edge of the build or behind a loader, and at
@@ -310,6 +311,8 @@ def trace(entities: list, feeds: Sequence[Feed] = (), in_ports: Sequence[Tile] =
 
     nodes: dict[Tile, Node] = {}
     halves: dict[Tile, Tile] = {}
+    sorting: dict[Tile, Filter] = {}  # a filter splitter's half: what may leave by its output
+    unknown_halves: set[Tile] = set()
     unchecked: list[tuple[Tile, str]] = []
     for index, entity in enumerate(entities):
         kind = getattr(entity, "type", "")
@@ -333,9 +336,15 @@ def trace(entities: list, feeds: Sequence[Feed] = (), in_ports: Sequence[Tile] =
             for half in (left, right):
                 nodes[half] = Node(half, index, "splitter", direction, "straight")
             halves[left], halves[right] = right, left
-            if (getattr(entity, "filter", None) or getattr(entity, "input_priority", "none") not in (None, "none")
-                    or getattr(entity, "output_priority", "none") not in (None, "none")):
-                unchecked.append((left, "splitter filter or priority is not modelled"))
+            item = getattr(getattr(entity, "filter", None), "name", None)
+            side = getattr(entity, "output_priority", "none")
+            if item and side in _SIDE and not getattr(entity, "set_filter", False):
+                # Only the filtered item leaves by the priority side; everything else leaves by the other.
+                sorting[left] = Filter(frozenset({item}), blacklist=side != "left")
+                sorting[right] = Filter(frozenset({item}), blacklist=side != "right")
+            elif item or getattr(entity, "set_filter", False):
+                unchecked.append((left, "a splitter filter set by wire or without an output side is not modelled"))
+                unknown_halves.update((left, right))
 
     partners = inspection.underground_partners(entities)
     exit_of = {
@@ -438,9 +447,14 @@ def trace(entities: list, feeds: Sequence[Feed] = (), in_ports: Sequence[Tile] =
             if (outside(back) or node.entity in loose
                     or any(k in ("loader", "loader-1x1", "linked-belt") for k in there)):
                 unknown_both(tile)
+    for half, filt in sorting.items():
+        for lane in (LEFT, RIGHT):
+            edges[(half, lane)] = [(t, ln, filt) for t, ln, _ in edges.get((half, lane), ())]
     for left, right in sorted(halves.items()):
         for lane in (LEFT, RIGHT):
             edge((left, lane), (right, lane))
+    for half in unknown_halves:
+        unknown_both(half)
 
     consumers: dict[Tile, list[Consumer]] = {}
     machines: dict[int, tuple[str, str, Tile]] = {}

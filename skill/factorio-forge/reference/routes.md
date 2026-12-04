@@ -33,7 +33,9 @@ docs/layout.md):
   0}, {"block": 2, "port": 1}]`. A splitter goes in place of a straight belt
   of the first route for each extra destination; sub-routes are `<id>/0`,
   `<id>/1`. Pin it with `"split": [{"at": [x, y], "side": "right"}]` if the
-  place matters. All or nothing.
+  place matters. All or nothing. With two destinations, `"filter": "<item>"`
+  sorts: only that item goes to the second, everything else to the first
+  (often a point: an open end the player takes the rest from).
 - **Merge** -- a second item side-loaded onto one lane: `{"id": "iron",
   "from": {"at": [x, y], "direction": 8, "items": ["iron-plate"]}, "onto":
   {"block": 1, "port": 0}}` (the route into that port), or `"onto": {"route":

@@ -242,8 +242,10 @@ direction of travel. Not yet run by `factorio-forge check`.
   lane on the entrance's open side gets through, onto the near lane; the
   other lane is a dead end (`lanes.hood_passes`, checked in the game).
 - An underground pair keeps the lanes. A splitter sends each input's left
-  lane to the left lane of both outputs, and the same for the right; filter
-  and priority are not modelled (noted).
+  lane to the left lane of both outputs, and the same for the right; with a
+  filter and an output side, the filtered item leaves only by that side and
+  everything else only by the other. A filter set by the circuit network, or
+  without an output side, is not modelled (noted).
 - Items come on from a declared start (a route's point, or the plan's
   `inputs`), from an inserter's drop (what the machine it takes from makes,
   through its filter; what it takes off another belt; else unknown), a

@@ -97,7 +97,11 @@ It writes the plan, builds it once and prints the usual output; `--no-build`
 writes the plan only. Read it like any build: errors first. A spot that fails
 is retried in at most two other placements; what still fails is listed, and
 the rest of the draft stands. A fluid used by several
-stages is fed from one trunk (a `to` list); its branches join the trunk. Then refine with `edit`.
+stages is fed from one trunk (a `to` list); its branches join the trunk. An out
+belt carrying several products (a recipe with more than one solid result) has
+the one good a port wants sorted off by a `filter` split; the rest ends at an
+open belt end, printed as an `output:` line -- byproducts the player takes, not
+waste. Then refine with `edit`.
 
 ## Edit: small changes without a rebuild from scratch
 

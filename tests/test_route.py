@@ -716,6 +716,36 @@ class TestSplits:
         assert not lane_findings(result)
         assert_clean(result)
 
+    @pytest.mark.parametrize("side", ["left", "right"])
+    def test_a_filter_split_sends_one_item_to_the_branch_and_the_rest_on(self, side: str) -> None:
+        belt, _, _ = prototypes.belt_set()
+        a, b, c = sorted(items.raw)[:3]  # a filter names a real item
+        other = 6 if side == "right" else -6
+        split = {"kind": "belt", "belt": belt, "from": point(0, 0, items=["", f"{a}+{b}+{c}"]),
+                 "to": [point(12, 0, items=["", f"{b}+{c}"]), point(12, other, items=["", a])],
+                 "split": [{"at": [4, 0], "side": side}], "filter": a}
+        result = build([split])
+        assert all(r.ok for r in result.routes), [r.reason for r in result.routes]
+        (splitter,) = splitters_of(result)
+        assert (splitter.filter.name, splitter.output_priority) == (a, side)
+        trunk, branch = result.routes
+        assert trunk.delivered == ("-", f"{b}+{c}") and branch.delivered == ("-", a)
+        assert not lane_findings(result)
+        assert_clean(result)
+
+    def test_a_filter_needs_two_destinations_and_an_item_the_source_carries(self) -> None:
+        belt, _, _ = prototypes.belt_set()
+        a, b = sorted(items.raw)[:2]
+        two = {"kind": "belt", "belt": belt, "from": point(0, 0, items=[a]), "to": [point(12, 0), point(12, 6)]}
+        with pytest.raises(plan.PlanError, match="does not carry"):
+            build([{**two, "filter": b}])
+        with pytest.raises(plan.PlanError, match="not an item"):
+            build([{**two, "from": point(0, 0), "filter": "no-such-item"}])
+        with pytest.raises(plan.PlanError, match="two destinations"):
+            build([{**two, "to": [point(12, 0), point(12, 6), point(12, -6)], "filter": a}])
+        with pytest.raises(plan.PlanError, match="belongs to a split"):
+            build([{**two, "to": point(12, 0), "filter": a}])
+
     def test_a_split_tile_off_the_straight_is_refused(self) -> None:
         belt, _, _ = prototypes.belt_set()
         split = {"kind": "belt", "belt": belt, "from": point(0, 0, items=["a"]),

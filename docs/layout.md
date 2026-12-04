@@ -166,6 +166,11 @@ ends:
   first route and the side the other half goes on. All or nothing: if any
   destination fails, nothing of the connection is placed. With three or more
   destinations the splitters cascade (`route-split-cascade`).
+  `filter` (an item, with exactly two destinations) makes the splitter sort:
+  that item leaves only for the second destination, everything else only for
+  the first (the splitter's filter and output priority). This takes one good
+  off an out port that carries several; the first destination is usually a
+  point, an open belt end where the player takes the rest.
 - **Pipe branch**: for a pipe (`"kind": "pipe"`, or a pipe port) `to` as a
   list is not a splitter but a trunk of one fluid. The first destination gets
   the trunk (sub-route `<id>/0`); every further destination must be a block's
@@ -438,6 +443,12 @@ What the draft contains:
   fluid. A fluid used by several stages is fed from one trunk: the nearest
   stage gets the pipe and the others branch off it (pipe branch). A fluid
   nobody in the chain makes is listed.
+- **Out ports with several goods.** A recipe with several solid products puts
+  them on one belt. When one of them goes to one in port, a split with
+  `filter` sorts it off; the rest goes on to an open belt end a few tiles past
+  the port, listed as `output:` lines -- the player takes it away, or the
+  stage stops. Several goods, or several ports, wanted from one such belt are
+  left to the player.
 
 **Mending, at most twice.** If the build has problems at the end of some
 connection, each such block gets two other placements, one after the other:
@@ -450,7 +461,7 @@ rest of the chain still builds.
 
 **Left to the player**, as `left to you:` lines: a raw fluid, a good that has to reach two ports in different ways
 (one out port starts one connection), a port that takes three or more goods
-on one belt, a stage whose row holds more machines than its belt keeps fed.
+on one belt, a mixed out belt more than one good or port is wanted from, a stage whose row holds more machines than its belt keeps fed.
 A draft with a problem left is not wrong output: it is the starting point of
 the next edit, and the build's own findings say where.
 
