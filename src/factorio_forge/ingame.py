@@ -36,6 +36,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -290,8 +291,27 @@ def system_tool(*parts: str) -> Path | None:
     return tool if tool.is_file() else None
 
 
+def powershell() -> str | None:
+    """The shell that runs the companion's scripts on this machine, if there is one.
+
+    Windows PowerShell from the system folder; elsewhere ``pwsh`` as installed
+    on PATH.
+    """
+    if sys.platform.startswith("win"):
+        found = system_tool("System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        return str(found) if found else None
+    return shutil.which("pwsh")
+
+
 def kill_tree(pid: int) -> None:
     """End a process and everything it started (the game is a child of the runner)."""
+    if not sys.platform.startswith("win"):
+        # run_tree starts the shell in a session of its own, so its group holds the game too.
+        try:
+            os.killpg(int(pid), signal.SIGKILL)
+        except OSError:
+            pass
+        return
     taskkill = system_tool("System32", "taskkill.exe")
     if taskkill is None:
         return
@@ -310,10 +330,11 @@ def run_tree(cmd: list[str], *, timeout: float, **_ignored) -> subprocess.Comple
     """
     flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, encoding="utf-8", errors="replace", creationflags=flags)
+                            text=True, encoding="utf-8", errors="replace", creationflags=flags,
+                            start_new_session=os.name == "posix")
     try:
         out, err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
+    except BaseException:  # a timeout, or Ctrl+C: the game must not outlive us
         kill_tree(proc.pid)
         try:
             proc.kill()
@@ -431,12 +452,11 @@ def locate(profile_save: str | None, *, save: str | None = None, companion: str 
     """
     from . import paths
 
-    if not sys.platform.startswith("win"):
-        raise NotChecked("the in-game check runs through PowerShell on Windows only")
-    shell = system_tool("System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    if not sys.platform.startswith(("win", "linux")):
+        raise NotChecked("the in-game check runs on Windows and Linux only")
+    shell = powershell()
     if shell is None:
-        raise NotChecked("Windows PowerShell was not found in the system folder")
-    shell = str(shell)
+        raise NotChecked("PowerShell was not found (Windows PowerShell, or pwsh on Linux)")
     binary = paths.factorio_binary()
     if binary is None:
         raise NotChecked("Factorio is not installed here, or its folder was not found")

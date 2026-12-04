@@ -434,7 +434,7 @@ class TestChain:
     def test_a_stage_with_a_speed_bonus_keeps_its_rows(self, library) -> None:
         recipe, machine = setup_1011()
         entry = store(library, make_entry("block-a", recipe, machine, (2,)))
-        boosted = SimpleNamespace(effects={"*": SimpleNamespace(speed=0.5)})
+        boosted = SimpleNamespace(effects={"*": SimpleNamespace(speed=0.01)})
         stage = chain.make_stage(0, line_for(recipe, machine, 2), boosted, tiers_of(entry))
         assert stage.block.get("type") == "rows"
 

@@ -31,6 +31,7 @@ topic comes up.
 - `map.md` -- the text tile map (`map`)
 - `grid-sections.md` -- books of snap-to-grid sections (walls, module lines)
 - `factory-buildings.md` -- Factorissimo
+- `factorio-2.1.md` -- profile of a 2.1 save: new circuit participants, wire choice, recipe changes
 - `lessons.md` -- mistakes that hold for any base; read before handing over
 - `troubleshooting.md` -- what to do on a refusal message
 - `not-checked.md` -- what the tools do not cover; say it at hand-over

@@ -20,13 +20,11 @@ dependencies = [
     # Blueprint string codec, entity prototypes, collision boxes and the
     # `draftsman update` data lifecycle that resolves an installed mod set.
     #
-    # This points at a fork of upstream `main`, because no release can build
-    # game data for the mod sets we care about: 4.0.0 cannot run `update` at
-    # all (upstream issue #227, fixed in `main`, not released). The fork adds
-    # three fixes reported upstream and not merged yet (#235, #237, #238) and
-    # extracts resources, asteroid chunks and surfaces, which draftsman leaves
-    # out. See its FORK.md. The fixes go once they are released; the
-    # extraction stays.
+    # This points at a fork of upstream `main`: it extracts resources,
+    # asteroid chunks and surfaces, which draftsman leaves out, and loads Lua
+    # files in the data stage the way the game does, which large mod sets
+    # need. See its FORK.md. The fix goes once upstream has it; the extraction
+    # stays.
     "factorio-draftsman @ git+https://github.com/Fatoom333/factorio-draftsman@main-forge",
     # Decodes a prototype's own icon so the renderer can draw it in its real
     # colour instead of a family-level guess. See render._dominant_icon_colour.

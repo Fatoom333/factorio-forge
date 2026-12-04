@@ -410,7 +410,7 @@ class TestSources:
         unknown = finding(unnamed, "lanes-unknown")
         assert unknown.severity is inspection.Severity.SUSPECT
         assert "block 0 port" in unknown.summary and "sources" in unknown.detail
-        named = plan.build(with_head_source([w0, w1], 5))
+        named = plan.build(with_head_source([w0, w1], port["rate"]))
         assert lane_codes(named) == []
         assert named.blocks[0].ports[port["index"]]["arrives"] == [w0, w1]
 
@@ -418,7 +418,7 @@ class TestSources:
         block, port = block_and_port()
         w0, w1 = port["items"]
         result = plan.build({"blocks": [block], "sources": [
-            {"block": 0, "port": port["index"], "items": [w0, w1], "rate": 5}]})
+            {"block": 0, "port": port["index"], "items": [w0, w1], "rate": port["rate"]}]})
         assert lane_codes(result) == []
         assert result.blocks[0].ports[port["index"]]["arrives"] == [w0, w1]
 

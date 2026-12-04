@@ -191,7 +191,10 @@ def options(role: str, found: environment.Environment | None) -> list[Option]:
     """Every prototype that can fill a role, best first, marked unlocked or not."""
     bonuses = found.bonuses if found is not None else None
     picked: list[Option] = []
+    offered = layout.offered_entities()
     for name, data in sorted(entity_data.raw.items()):
+        if name not in offered:
+            continue
         kind = data.get("type")
         try:
             if role == "belt" and kind == "transport-belt" and data.get("speed"):

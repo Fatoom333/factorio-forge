@@ -13,7 +13,8 @@ work without Claude too.
 
 ## Status
 
-Version 0.1.0, one developer, tested on Windows with Factorio 2.0. Below is
+Version 0.1.0, one developer, developed on Windows with Factorio 2.0; the test
+suite, profiles and the in-game check also run on Linux with Factorio 2.1. Below is
 what exists today, not a plan.
 
 **Works and is covered by the test suite** (`python -m pytest`, about 440
@@ -130,7 +131,7 @@ blueprints you already use — and generating inside that profile's conventions.
 
 ## Requirements
 
-- Factorio 2.0 installed (any mod set, Space Age optional)
+- Factorio 2.0 or 2.1 installed (any mod set, Space Age optional)
 - Python 3.10 or newer (tested with 3.12). On Windows, install it from
   [python.org](https://www.python.org/downloads/windows/), which also installs
   the `py` launcher used below.

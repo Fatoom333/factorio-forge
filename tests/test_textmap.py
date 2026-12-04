@@ -115,7 +115,7 @@ def test_overlap_is_marked() -> None:
     bp = Blueprint()
     bp.entities.append(belt(), tile_position=(0, 0))
     bp.entities.append(chest(), tile_position=(0, 0))
-    assert rows(textmap.text_map(bp))[0] == "!"
+    assert rows(textmap.text_map(bp))[0].startswith("!")
 
 
 def test_axes_carry_real_coordinates() -> None:

@@ -51,6 +51,7 @@ import math
 from dataclasses import dataclass, field
 
 from draftsman.data import entities as entity_data
+from draftsman.data import items as item_data
 from draftsman.data import recipes as recipe_data
 
 # Engine constants, not prototype data: a belt lane holds four items per tile,
@@ -94,6 +95,16 @@ def _recipe(name: str) -> dict:
     if entry is None:
         raise LayoutError(f"{name!r} is not a recipe in the active data")
     return entry
+
+
+def offered_entities() -> set[str]:
+    """Entities some item the player can see places.
+
+    What forge may pick on its own. Mods add hidden clones of belts and
+    inserters (one per quality) that share the original's numbers or beat
+    them, and that no player can put down.
+    """
+    return {d["place_result"] for d in item_data.raw.values() if d.get("place_result") and not d.get("hidden")}
 
 
 def belt_throughput(belt: str) -> float:

@@ -377,8 +377,9 @@ def related_underground(belt: str) -> str | None:
     speed = entry.get("speed")
     same = sorted(
         name
-        for name, data in entity_data.raw.items()
-        if data.get("type") == "underground-belt" and data.get("max_distance") and data.get("speed") == speed
+        for name in layout.offered_entities()
+        if (data := entity_data.raw.get(name) or {}).get("type") == "underground-belt"
+        and data.get("max_distance") and data.get("speed") == speed
     )
     if len(same) > 1:
         raise RouteError(
@@ -392,7 +393,9 @@ def related_splitter(belt: str) -> str | None:
     """The splitter that goes with a belt: the only one of its speed, or None if there is none."""
     speed = (entity_data.raw.get(belt) or {}).get("speed")
     same = sorted(
-        name for name, data in entity_data.raw.items() if data.get("type") == "splitter" and data.get("speed") == speed
+        name
+        for name in layout.offered_entities()
+        if (data := entity_data.raw.get(name) or {}).get("type") == "splitter" and data.get("speed") == speed
     )
     if len(same) > 1:
         raise RouteError(f"several splitters share the speed of {belt}: {', '.join(same)}; choose one with 'splitter'")

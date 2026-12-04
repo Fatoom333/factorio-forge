@@ -13,7 +13,7 @@ a supply the belt cannot carry.
 
 ```
 factorio-forge measure spec plan.json --surface vulcanus -o spec.json
-tools/headless-run.ps1 -Save my-save.zip -Out out -Measure spec.json     (companion repo)
+tools/headless-run.ps1 -Save my-save.zip -Out out -Measure spec.json     (companion repo; on Linux: pwsh -File ...)
 factorio-forge measure result out/measure.json --spec spec.json
 ```
 

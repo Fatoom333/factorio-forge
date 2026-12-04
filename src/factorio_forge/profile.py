@@ -46,11 +46,10 @@ from draftsman.environment.mod_settings import ModSettings, write_mod_settings
 from . import paths
 from . import style as style_module
 from .environment import EnvironmentError, read_environment
-from .save import ModRef, SaveInfo
+from .save import OFFICIAL_MODS, ModRef, SaveInfo
 
 # Wube's own modules live in the game's data folder, not the user mod folder,
 # so they are never linked -- only enabled or disabled in mod-list.json.
-OFFICIAL_MODS = frozenset({"base", "core", "space-age", "quality", "elevated-rails"})
 
 PROFILE_FILE = "profile.json"
 

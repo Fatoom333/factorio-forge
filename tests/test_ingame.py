@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import sys
 import subprocess
+import time
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -237,11 +240,17 @@ class TestLocate:
         monkeypatch.setenv(ingame.ENV_RUNNER, str(world.companion / "tools" / "headless-run.ps1"))
         assert ingame.locate("Mine", work=tmp_path).mod_zip == archive
 
+    def test_on_linux_the_scripts_run_in_pwsh(self, world, tmp_path, monkeypatch) -> None:
+        monkeypatch.setenv(ingame.ENV_COMPANION, str(world.companion))
+        monkeypatch.setattr(ingame.sys, "platform", "linux")
+        monkeypatch.setattr(ingame.shutil, "which", lambda name: "/usr/bin/" + name)
+        assert ingame.locate("Mine", work=tmp_path, run=scripted()).shell == "/usr/bin/pwsh"
+
     @pytest.mark.parametrize("what", ["platform", "no-shell", "no-companion", "no-game"])
     def test_a_machine_that_cannot_ask_the_game_is_not_checked(self, world, tmp_path, monkeypatch, what) -> None:
         monkeypatch.setenv(ingame.ENV_COMPANION, str(world.companion))
         if what == "platform":
-            monkeypatch.setattr(ingame.sys, "platform", "linux")
+            monkeypatch.setattr(ingame.sys, "platform", "darwin")
         elif what == "no-shell":
             monkeypatch.setattr(ingame, "system_tool", lambda *parts: None)
         elif what == "no-companion":
@@ -387,6 +396,7 @@ class TestRunTree:
         monkeypatch.setattr(ingame.subprocess, "Popen", popen)
         monkeypatch.setattr(ingame.subprocess, "run", lambda cmd, **k: calls.append(cmd))
         # The system folder exists only on Windows; any machine runs this test.
+        monkeypatch.setattr(ingame.sys, "platform", "win32")
         monkeypatch.setattr(ingame, "system_tool", lambda *parts: Path(__file__).resolve().parent / "System32" / parts[-1])
         with pytest.raises(subprocess.TimeoutExpired):
             ingame.run_tree(["pwsh", "-File", "x"], timeout=1)
@@ -395,6 +405,16 @@ class TestRunTree:
         assert "proc.kill" in killed
         assert seen["creationflags"] == getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         assert seen["stdin"] == subprocess.DEVNULL
+
+    @pytest.mark.skipif(not hasattr(os, "killpg"), reason="process groups are POSIX")
+    def test_a_timeout_ends_the_grandchild_too(self, tmp_path: Path) -> None:
+        mark = tmp_path / "alive"
+        child = f"import time; time.sleep(2); open({str(mark)!r}, 'w')"
+        parent = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"
+        with pytest.raises(subprocess.TimeoutExpired):
+            ingame.run_tree([sys.executable, "-c", parent], timeout=0.5)
+        time.sleep(3)
+        assert not mark.exists()
 
     def test_a_finished_run_is_returned_whole(self, monkeypatch) -> None:
         class Done:

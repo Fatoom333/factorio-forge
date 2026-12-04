@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import pytest
-from draftsman.data import entities, recipes
+from draftsman.data import entities, items, recipes
 
 import prototypes
 from factorio_forge import cli, fluids, inspection, lanes, layout, plan, route, rows
@@ -1163,8 +1163,10 @@ class TestDefaults:
         monkeypatch.setitem(entities.raw, belt, unnamed)
         twin = "forge-test-twin-underground"
         monkeypatch.setitem(entities.raw, twin, dict(entities.raw[ug]))
-        same = sorted(n for n, d in entities.raw.items()
-                      if d.get("type") == "underground-belt" and d.get("speed") == unnamed.get("speed"))
+        monkeypatch.setitem(items.raw, twin, {"type": "item", "name": twin, "place_result": twin})
+        same = sorted(n for n in layout.offered_entities() & entities.raw.keys()
+                      if entities.raw[n].get("type") == "underground-belt"
+                      and entities.raw[n].get("speed") == unnamed.get("speed"))
         with pytest.raises(plan.PlanError) as refused:
             build([belt_route(point(0, 0), point(5, 0), belt)])
         message = str(refused.value)

@@ -453,7 +453,8 @@ one from a previous build is moved to `<name>.stale.txt`.
 | the check was set up but cannot run (Factorio already open, save or runner not found, companion too old or unreadable, the run died or hung) | 1 | `<name>.unverified.txt`, no stub |
 | this machine cannot ask the game at all | 0 | `<name>.txt`, and the line `not checked in the game: <reason>` |
 
-Not being able to ask is only: not Windows, no PowerShell, no Factorio found, or
+Not being able to ask is only: neither Windows nor Linux, no PowerShell (`pwsh` on
+Linux), no Factorio found, or
 no companion mod named. Once a companion is named, a mistake (a wrong path, a
 missing save, a game left open) is a failed check, not a quiet pass. The reason
 is printed and written to the report as it is. `--no-game-check` skips on

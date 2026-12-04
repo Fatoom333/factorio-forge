@@ -46,6 +46,9 @@ _SEARCH_LIMIT = 256
 _MIN_MODS = 1
 _MAX_MODS = 500
 
+# The mods that ship inside the game, in its own data folder.
+OFFICIAL_MODS = frozenset({"base", "core", "space-age", "quality", "elevated-rails", "recycler"})
+
 # Two different thresholds, and the distinction matters for how we report a
 # save we cannot use.
 #
@@ -112,7 +115,7 @@ class SaveInfo:
     @property
     def is_vanilla(self) -> bool:
         """True when only Wube's own mods are present."""
-        return self.mod_names <= {"base", "space-age", "quality", "elevated-rails"}
+        return self.mod_names <= OFFICIAL_MODS
 
     @property
     def has_space_age(self) -> bool:
