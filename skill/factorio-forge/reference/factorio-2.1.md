@@ -16,7 +16,8 @@ draftsman: the game builds the same entities and wires from both.
   `signal-T 15`; `steam 500`, `signal-T 165`.
 - **Which wire an entity listens to** is chosen per entity:
   `control_behavior.input_networks` / `output_networks`,
-  `{"red": bool, "green": bool}`. Combinators keep the per-signal choice
+  `{"red": bool, "green": bool}` (a colour left out is on; not every entity has
+  both, see below). Combinators keep the per-signal choice
   (`first_signal_networks` and the like).
 - A circuit condition has no per-signal wire choice outside combinators.
 - Draftsman leaves out settings that equal its defaults. Usually the game
@@ -60,9 +61,10 @@ profile.
 - `mode: 2` (1 is `surface`) **and** `universe_channel` (a signal). Without a
   channel nothing is carried.
 - All universe radars with the same channel, on any surface including the
-  sender's, share one network; red and green stay separate;
-  `output_networks` limits which of them a radar puts out. Other channels are
+  sender's, share one network; red and green stay separate. Other channels are
   separate; `surface`-mode radars see none of it.
+- A radar has **no choice of wires**: the game ignores `output_networks` on it
+  and does not keep the key.
 - Both ends need power.
 
 ### Space platform hub and cargo landing pad requests
@@ -85,21 +87,13 @@ profile.
   about `daytime * day length` (within one tick) and belongs to the
   combinator's surface; day length in ticks (Nauvis 25200, Vulcanus 5400).
 
-### Draftsman gaps
+### Draftsman
 
-- **Selector `Time`:** draftsman treats `signal-T` / `signal-D` / `signal-L`
-  as defaults and leaves them out, so the game outputs nothing for them, also
-  after merely re-encoding a game string. Use other signals, or add the keys to
-  the exported JSON.
-- **Platform hub:** `request_missing_construction_materials: true` is left out
-  and the game imports that as **false**. Add it to the exported JSON.
-- No attributes for `set_requests` / `read_contents` on the landing pad,
-  `input_networks` / `output_networks` on boiler, lab, land mine and radar,
-  or `read_fuel` on labs. Keys in an imported string are kept (with an
-  "unrecognized keys" warning, seen on the pad and lab).
-- Re-encoded strings gave the same settings in game for the boiler, lab, land
-  mine, heat pipe, radar, landing pad, selector with other signals and
-  mirrored inserter. The hub differed only through the lost flag.
+- Draftsman writes and keeps the settings above, including the hub's
+  `request_missing_construction_materials` and the selector's time signals. A
+  signal or flag that is not set is left out, and the game takes it as off:
+  set it explicitly.
+- A land mine has `input_networks` only.
 
 ## Building
 
@@ -135,5 +129,6 @@ profile.
   several categories were merged or renamed (`hand-crafting` is new). Read
   them from the profile, never from memory of 2.0 names.
 - `recycler` is a built-in mod of its own.
-- Recipes that modded items recycle into can differ between the extracted data
-  and the game when several recipes make the item.
+- Extracted recipes match the game's own data dump, recycling included. The
+  order of entries inside some modded lists, such as a technology's effects,
+  can differ from the game's.
