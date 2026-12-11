@@ -333,8 +333,8 @@ class TestCheckHiddenFacts:
         fact = Finding(Severity.NOTE, "lanes-swapped", "lanes swapped", "", None)
         real = inspection.inspect
 
-        def fake(bp):
-            out = real(bp)
+        def fake(bp, surface=None):
+            out = real(bp, surface)
             out.findings = list(out.findings) + [fact]
             return out
 

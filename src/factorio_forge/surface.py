@@ -94,22 +94,49 @@ def properties(name: str) -> dict[str, float]:
     return {**defaults, **{k: float(v) for k, v in stated.items()}}
 
 
-def allows(conditions, name: str) -> bool:
-    """Whether `surface_conditions` hold on this surface.
+def why_not(conditions, name: str) -> str | None:
+    """The first of `surface_conditions` that fails on this surface, in words; None when all hold.
 
     A condition on a property the data has no value for cannot be judged, and
     is taken as met rather than as a reason to rule something out.
     """
     if not conditions:
-        return True
+        return None
     values = properties(name)
     for condition in conditions:
-        value = values.get(condition.get("property"))
+        prop = condition.get("property")
+        value = values.get(prop)
         if value is None:
             continue
-        if value < float(condition.get("min", float("-inf"))) or value > float(condition.get("max", float("inf"))):
-            return False
-    return True
+        low, high = float(condition.get("min", float("-inf"))), float(condition.get("max", float("inf")))
+        if low <= value <= high:
+            continue
+        if low == high:
+            needs = f"exactly {low:g}"
+        elif high == float("inf"):
+            needs = f"at least {low:g}"
+        elif low == float("-inf"):
+            needs = f"at most {high:g}"
+        else:
+            needs = f"{low:g} to {high:g}"
+        return f"{prop} is {value:g} on {name}, it needs {needs}"
+    return None
+
+
+def allows(conditions, name: str) -> bool:
+    """Whether `surface_conditions` hold on this surface."""
+    return why_not(conditions, name) is None
+
+
+def refusal(entity: str, name: str | None) -> str | None:
+    """Why this entity cannot be placed on the surface; None when it can, or no surface is named."""
+    if name is None:
+        return None
+    prototype = entity_data.raw.get(entity) or {}
+    # The game places a lightning attractor only where the surface has lightning.
+    if prototype.get("type") == "lightning-attractor" and not _prototype(name).get("lightning_properties"):
+        return f"{name} has no lightning (no lightning_properties), and a lightning attractor needs it"
+    return why_not(prototype.get("surface_conditions"), name)
 
 
 def requires_heating(name: str) -> bool:

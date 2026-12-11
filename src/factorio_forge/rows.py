@@ -644,9 +644,10 @@ def hand_sizes(spec: RowBlockSpec) -> tuple[int | dict[str, int], str]:
     """How many items each chosen inserter carries, and where that came from.
 
     A number in the plan wins. Otherwise the hand sizes come from the bonuses
-    the companion mod exported for this very mod set; failing that, one item,
-    said out loud -- a hand of one is the pessimistic answer, and it makes
-    fast recipes ask for more inserters than a researched base needs.
+    the companion mod exported for this very mod set; failing that, the hand
+    with no research (one item plus the prototype's own `stack_size_bonus`),
+    said out loud -- the pessimistic answer, and it makes fast recipes ask for
+    more inserters than a researched base needs.
     """
     if spec.stack_size is not None:
         return spec.stack_size, ""
@@ -658,7 +659,9 @@ def hand_sizes(spec: RowBlockSpec) -> tuple[int | dict[str, int], str]:
         return sizes, f"inserter hands from research ({why}): {shown}"
     if found is not None:
         why = "the export predates bonuses (companion mod 0.7.0); export again"
-    return 1, f"inserter hands assumed 1 item: {why}"
+    sizes = {name: layout.inserter_hand_size(name, {}) for name in names}
+    shown = ", ".join(f"{name} {size}" for name, size in sizes.items())
+    return sizes, f"inserter hands assumed without research ({shown}): {why}"
 
 
 # --------------------------------------------------------------------------

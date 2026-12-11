@@ -374,8 +374,14 @@ def _cmd_check(args: argparse.Namespace) -> int:
         return 1
 
     from . import report as presenting
+    from . import surface
 
-    found = inspection.inspect(blueprint)
+    if args.surface and not surface.exists(args.surface):
+        print(f"{args.surface!r} is not a surface in the active data; it has {', '.join(surface.names()) or 'none'}",
+              file=sys.stderr)
+        return 1
+
+    found = inspection.inspect(blueprint, args.surface)
     shown = presenting.from_inspection(found)
     hidden = 0
     if not args.all:
@@ -945,6 +951,7 @@ def build_parser() -> argparse.ArgumentParser:
     look.add_argument(
         "--all", action="store_true", help="show every fact, not just the count of entities checked"
     )
+    look.add_argument("--surface", help="the planet or surface it is to stand on: also report what cannot there")
     look.set_defaults(func=_cmd_check)
 
     measure_style = sub.add_parser(

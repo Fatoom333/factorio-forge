@@ -314,9 +314,15 @@ def review(spec: Spec, found: environment.Environment | None = None, note: str |
             "such items is not checked"
         )
 
+    # a surface the data does not know is reported below
+    standing_on = spec.surface if spec.surface in surfaces.names() else None
     for role in ROLES:
         chosen = spec.tiers.get(role)
-        available = options(role, found, quality)
+        every = options(role, found, quality)
+        available = [o for o in every if surfaces.refusal(o.name, standing_on) is None]
+        if chosen is not None and (reason := surfaces.refusal(chosen, standing_on)):
+            result.problems.append(f"{role} {chosen!r} cannot be placed on {standing_on}: {reason}")
+            continue
         if chosen is not None:
             match = next((o for o in available if o.name == chosen), None)
             if match is None:
@@ -327,6 +333,8 @@ def review(spec: Spec, found: environment.Environment | None = None, note: str |
             continue
         usable = [o for o in available if o.unlocked is not False]
         if not usable:
+            if standing_on and any(o.unlocked is not False for o in every):
+                result.problems.append(f"no {role.replace('_', ' ')} the player has can be placed on {standing_on}")
             continue
         if found is None:
             result.questions.append(

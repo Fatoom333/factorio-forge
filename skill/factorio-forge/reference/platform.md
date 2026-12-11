@@ -8,13 +8,17 @@ read from its prototypes unless marked otherwise.
 ## What forge does and does not do
 
 - With `"surface": "space-platform"` in the request, `review` keeps only the
-  recipes and machines whose surface conditions hold there and counts asteroid
-  chunks as free.
+  recipes, machines and tiers whose surface conditions hold there and counts
+  asteroid chunks as free.
+- Every entity of a `build`/`chain`/`edit` plan with that surface, hand-placed
+  ones included, is tested too: one that cannot stand there is an error
+  (`surface-conditions`) with the property and the range it needs; so is a
+  lightning rod or collector, which needs a surface with lightning. For a bare
+  string: `check <string> --surface space-platform`.
 - It does not lay platform foundation, does not check the floor rules below,
   and does not place or size collectors, thrusters, turrets, solar panels or
   cargo bays. The layout of a platform is yours, tile by tile where needed.
-- `check` does not test the surface conditions of hand-placed entities.
-  `deliver` places on a flat test surface with Nauvis-like properties: it
+- `deliver` places on a flat test surface with Nauvis-like properties: it
   refuses crushers, collectors, thrusters and the hub there, and says nothing
   about platform floor. Check a platform design on a platform in a copy of the
   save.
@@ -24,6 +28,8 @@ read from its prototypes unless marked otherwise.
 - Not allowed: chests of any kind, burner devices (stone and steel furnace,
   burner inserter, boiler), roboports, rails. Store items in the hub (cargo
   bays add slots) or on belts.
+  A blueprint pasted on a platform leaves such entities out without a word and
+  places the rest.
 - Allowed: crusher and asteroid collector (platform only), electric furnace,
   assembling machines, chemical plant, foundry, lab, turrets, accumulators,
   tanks, beacons. Recipes have conditions of their own (the foundry recipe, for

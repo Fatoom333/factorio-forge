@@ -46,6 +46,7 @@ from pathlib import Path
 from draftsman.data import recipes as recipe_data
 
 from . import bom, insert, layout, request, rows
+from . import surface as surfaces
 from .inspection import STEP
 from .route import sort_lanes
 from .categories import primary_category
@@ -161,10 +162,11 @@ def _tiers(spec: request.Spec, reviewed: request.Review) -> tuple[dict[str, str]
     for role in request.ROLES:
         if role in tiers:
             continue
-        available = [o.name for o in request.options(role, None)]
+        available = [o.name for o in request.options(role, None) if surfaces.refusal(o.name, spec.surface) is None]
         pick = _DEFAULT_TIERS[role] if _DEFAULT_TIERS[role] in available else (available[0] if available else None)
         if pick is None:
-            raise ChainError(f"the active data has no {role.replace('_', ' ')}")
+            where = f" that can be placed on {spec.surface}" if spec.surface else ""
+            raise ChainError(f"the active data has no {role.replace('_', ' ')}{where}")
         tiers[role] = pick
         said.append(f"{role}: {pick}, assumed (nothing says what the player has unlocked)")
     return tiers, said
@@ -188,7 +190,7 @@ def _row_counts(machines: int, rows_wanted: int) -> list[int]:
 
 
 def _library_stage(
-    index: int, line: bom.MachineLine, tiers: dict[str, str], quality: str | None
+    index: int, line: bom.MachineLine, tiers: dict[str, str], quality: str | None, surface: str | None = None
 ) -> tuple[Stage | None, list[str]]:
     """A stage from a library block of the line's shape, with the recipe swapped in when the shape allows."""
     try:
@@ -199,6 +201,9 @@ def _library_stage(
                               line.recipe if choice.swapped else None, choice.name, quality)
     except (insert.PlanError, OSError) as exc:
         return None, [f"library: {exc}"]
+    refused = sorted({p.name for p in pasted.placed if surfaces.refusal(p.name, surface)})
+    if refused:
+        return None, [f"library block {choice.name} not used: {', '.join(refused)} cannot be placed on {surface}"]
     block = {"library": choice.name, "rotate": choice.rotate}
     if choice.mirror:
         block["mirror"] = True
@@ -218,19 +223,22 @@ def make_stage(index: int, line: bom.MachineLine, spec: request.Spec, tiers: dic
     """One block for a line of the bill: a library block of its shape, or as few rows as keep every machine fed."""
     bonus = _speed_bonus(spec, line.recipe)
     quality = getattr(spec, "quality", None)
+    surface = getattr(spec, "surface", None)
     passed: list[str] = []
     if not bonus:
-        reused, passed = _library_stage(index, line, tiers, quality)
+        reused, passed = _library_stage(index, line, tiers, quality, surface)
         if reused is not None:
             return reused
-    stage = _rows_stage(index, line, bonus, tiers, quality)
+    stage = _rows_stage(index, line, bonus, tiers, quality, surface)
     stage.reuse.extend(f"stage {index}: {why}" for why in passed)
     return stage
 
 
-def _belt_that_carries(line: bom.MachineLine, bonus: float, quality: str | None, belt: str) -> str:
+def _belt_that_carries(
+    line: bom.MachineLine, bonus: float, quality: str | None, belt: str, surface: str | None = None
+) -> str:
     """For a machine that outruns the chain's belt: the slowest belt that keeps one fed, and how to name it."""
-    names = [o.name for o in reversed(request.options("belt", None))]
+    names = [o.name for o in reversed(request.options("belt", None)) if surfaces.refusal(o.name, surface) is None]
     for name in names[names.index(belt):] if belt in names else []:
         try:
             layout.row_capacity(line.recipe, line.machine, name, speed_bonus=bonus, quality=quality)
@@ -243,7 +251,8 @@ def _belt_that_carries(line: bom.MachineLine, bonus: float, quality: str | None,
 
 
 def _rows_stage(
-    index: int, line: bom.MachineLine, bonus: float, tiers: dict[str, str], quality: str | None
+    index: int, line: bom.MachineLine, bonus: float, tiers: dict[str, str], quality: str | None,
+    surface: str | None = None,
 ) -> Stage:
     template = {
         "type": "rows", "recipe": line.recipe, "machine": line.machine,
@@ -260,7 +269,7 @@ def _rows_stage(
             built = rows.build_block(rows.RowBlockSpec(
                 **{k: v for k, v in template.items() if k in fields}, rows=counts, quality=quality))
         except layout.LayoutError as exc:
-            hint = _belt_that_carries(line, bonus, quality, tiers["belt"])
+            hint = _belt_that_carries(line, bonus, quality, tiers["belt"], surface)
             raise ChainError(f"{line.recipe} on {line.machine}: {exc}{hint}") from exc
         short = [r for r in built.rows if r.capacity and r.machines > r.capacity]
         if not short:
@@ -794,7 +803,7 @@ def failed_spots(result, plan: dict, stages: list[Stage] | None = None) -> dict[
     for f in result.findings:
         if f.severity is not inspection.Severity.PROBLEM or f.code.startswith("route-") or not f.position:
             continue
-        if f.code in {"power-split"}:
+        if f.code in {"power-split", "surface-conditions"}:
             continue
         for stage in stages or []:
             x, y = f.position

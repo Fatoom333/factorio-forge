@@ -6,9 +6,11 @@ Space Age 2.1; read modded ones from the profile.
 
 ## What forge does and does not do
 
-Set `surface` in the request. `review` then drops recipes and machines whose
-surface conditions fail there, counts only what that surface offers as free,
-and says when a machine burns fuel or freezes. Rows still lay machines,
+Set `surface` in the request. `review` then drops recipes, machines and tiers
+whose surface conditions fail there, counts only what that surface offers as
+free, and says when a machine burns fuel or freezes. Every entity of the built
+plan is tested the same way (`surface-conditions`; for a bare string,
+`check <string> --surface <name>`). Rows still lay machines,
 inserters, belts, pipes and poles only: **no heat pipes, no floor tiles
 (concrete, ice platform, foundation), no lightning rods, no solar field**, and
 nothing is checked for spoiling or freezing. `deliver` tests on a Nauvis-like

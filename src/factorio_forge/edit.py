@@ -850,6 +850,7 @@ def rebuild(plan: dict, plan_path: Path, cache: BuildCache | None) -> Rebuilt:
     """Build the plan (with the cache, if any); the same call `build` makes, plus the request's planned rates."""
     started = time.perf_counter()
     planned, warned = None, []
+    plan = dict(plan)  # the request's surface goes into the build, not into the plan file
     if plan.get("request"):
         planned, warned = plan_module.planned_from_request(plan, Path(plan_path))
     try:

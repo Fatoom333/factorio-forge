@@ -92,6 +92,7 @@ graded it a note):
 | Code | Shown as | Meaning |
 | --- | --- | --- |
 | `overlap` | error | two entities that cannot stand on the same tiles |
+| `surface-conditions` | error | an entity whose `surface_conditions` fail on the named planet or surface |
 | `unknown-prototypes` | error | entity types missing from the game data in use |
 | `belts-head-on` | error | two belts face each other |
 | `underground-unpaired` | error; note: fact | an underground belt or pipe with no other end |
@@ -149,6 +150,15 @@ signal, which sits at a blueprint's edge by its nature — the finding is soften
 to *worth a look* instead of suppressed.
 
 ## What is checked
+
+With a planet or surface named -- `check <string> --surface space-platform`,
+or `"surface"` in the plan or its request -- every entity's
+`surface_conditions` are tested against that surface's properties, and each one
+that fails is reported with the property, the value there and the range it
+needs. A lightning rod or collector is also reported where the surface has no
+lightning (no `lightning_properties`: everywhere but Fulgora in Space Age).
+Floor tiles and heat are not checked. Without a surface nothing about it
+is said.
 
 One idiom looks exactly like a mistake and is not. A blueprint meant to be
 parameterised needs a free variable to exist before it can be turned into a

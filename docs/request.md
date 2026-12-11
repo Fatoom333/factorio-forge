@@ -156,6 +156,12 @@ pinned, becomes a question -- rows lay out power poles and nothing else, so
 fuel or heat has to be planned by other means -- and a pinned machine whose
 surface conditions fail on the chosen surface is a problem.
 
+The same conditions are tested on everything else that goes into a design. A
+tier pinned in `tiers` that cannot be placed on the surface is a problem; tiers
+the review picks itself, and library blocks `chain` reuses, are chosen only
+from what can stand there. Every entity of a built plan is checked as well
+(`surface-conditions`, [checking.md](checking.md)).
+
 ## Surfaces
 
 What is free depends on where the block stands. A surface offers what is

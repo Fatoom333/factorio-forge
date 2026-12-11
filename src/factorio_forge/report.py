@@ -40,6 +40,7 @@ ERROR_UNLESS_NOTE = "error unless note"
 RULES: dict[str, str] = {
     # collisions and things the game will refuse
     "overlap": ALWAYS_ERROR,
+    "surface-conditions": ALWAYS_ERROR,
     "unknown-prototypes": ALWAYS_ERROR,
     "belts-head-on": ALWAYS_ERROR,
     "underground-unpaired": ERROR_UNLESS_NOTE,

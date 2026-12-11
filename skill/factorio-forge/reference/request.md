@@ -76,7 +76,8 @@ Only `targets` is required:
   to mine, pump or collect there and which recipes and machines work (Space
   Age surface conditions). With one surface in the mod set it is assumed;
   with several and none given, the review asks, and until then anything
-  minable anywhere counts as free.
+  minable anywhere counts as free. Whatever cannot be placed on it is an
+  error in the build, and a tier pinned there is a problem in the review.
 
 - **quality**: of every building (`"rare"`). Only when the player names one;
   left out it is normal -- ask only if they hint at it. Machine and inserter

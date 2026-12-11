@@ -80,6 +80,7 @@ from draftsman.data import entities as entity_data
 from draftsman.data import items as item_data
 
 from . import fluids, inspection, lanes, layout, power, route, rows
+from . import surface as surface_rules
 from . import quality as quality_rules
 from .layout import LayoutError, crafts_per_second
 
@@ -1243,7 +1244,10 @@ def _check_lanes(plan: dict, built: list[BuiltBlock], heads: list[tuple[int, int
 
 
 def planned_from_request(plan: dict, plan_path: Path) -> tuple[dict[str, float], list[str]]:
-    """Crafts per second per recipe from the plan's request's bill of materials, and why not if it has none."""
+    """Crafts per second per recipe from the plan's request's bill of materials, and why not if it has none.
+
+    A surface the request names is written into `plan`, so that `build` checks the entities against it.
+    """
     from . import request
 
     ref = plan.get("request")
@@ -1258,6 +1262,10 @@ def planned_from_request(plan: dict, plan_path: Path) -> tuple[dict[str, float],
     if spec.quality != ordered:
         raise PlanError(f"request {ref} orders {spec.quality or 'normal'} quality and the plan says "
                         f"{ordered or 'normal'}: give both the same \"quality\"")
+    if spec.surface:
+        if plan.setdefault("surface", spec.surface) != spec.surface:
+            raise PlanError(f"request {ref} is for {spec.surface} and the plan says {plan['surface']}: "
+                            "give both the same \"surface\"")
     return _planned_from_spec(spec)
 
 
@@ -1400,6 +1408,10 @@ def build(plan: dict, planned: dict[str, float] | None = None, cache=None) -> Bu
     except quality_rules.QualityError as exc:
         raise PlanError(str(exc)) from exc
 
+    on = plan.get("surface") or None
+    if on is not None and (not isinstance(on, str) or not surface_rules.exists(on)):
+        raise PlanError(f"surface {on!r} is not in the active data; it has {', '.join(surface_rules.names()) or 'none'}")
+
     label = plan.get("label") or "factorio-forge layout"
     blueprint = Blueprint()
     blueprint.label = label
@@ -1407,7 +1419,7 @@ def build(plan: dict, planned: dict[str, float] | None = None, cache=None) -> Bu
     collected: list[str] = []
     if plan.get("targets") and plan.get("request"):
         raise PlanError("a plan names its order once: 'request' or 'targets', not both")
-    stray = [k for k in ORDER_FIELDS if plan.get(k)]
+    stray = [k for k in ORDER_FIELDS if plan.get(k) and k != "surface"]  # a surface is also what to check against
     if stray and not plan.get("targets"):
         raise PlanError(f"{', '.join(stray)} goes with 'targets'; with 'request', put it in the request file")
     if planned is None and plan.get("targets"):
@@ -1530,7 +1542,7 @@ def build(plan: dict, planned: dict[str, float] | None = None, cache=None) -> Bu
     collected.extend(str(w.message) for w in caught)
 
     entities = list(blueprint.entities)
-    report = inspection.inspect(blueprint)
+    report = inspection.inspect(blueprint, on)
     lane_findings = _check_lanes(plan, built, heads, routes, entities, known_recipes, loose)
     # the lane check knows the declared supply; its verdict on an inserter replaces the blind one
     judged = {f.position for f in lane_findings if f.code == "inserter-backwards"}

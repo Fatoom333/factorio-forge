@@ -41,6 +41,7 @@ import draftsman.data.entities as entity_data
 from draftsman.data import recipes as recipe_data
 
 from . import quality as quality_rules
+from . import surface as surfaces
 
 # --------------------------------------------------------------------------
 # findings
@@ -131,6 +132,7 @@ class Layout:
 
     def __init__(self, blueprint) -> None:
         self.blueprint = blueprint
+        self.surface: str | None = None  # where it is to stand; set by `inspect`
         self.entities = list(blueprint.entities)
         self.occupied: dict[tuple[int, int], list[int]] = {}
         for index, entity in enumerate(self.entities):
@@ -304,6 +306,22 @@ def prototypes_the_data_does_not_know(layout: Layout) -> Iterator[Finding]:
         None,
         tuple(unknown[:5]),
     )
+
+
+@check
+def entities_the_surface_refuses(layout: Layout) -> Iterator[Finding]:
+    """Entities whose `surface_conditions` fail where the design is to stand."""
+    for entity in layout.entities:
+        reason = surfaces.refusal(entity.name, layout.surface)
+        if reason:
+            yield Finding(
+                Severity.PROBLEM,
+                "surface-conditions",
+                f"{entity.name} cannot be placed on {layout.surface}",
+                f"{reason[0].upper()}{reason[1:]}. Use another prototype or leave it out.",
+                layout.tile_of(entity),
+                (entity.name,),
+            )
 
 
 @check
@@ -1119,9 +1137,10 @@ def rail_signals_without_rail(layout: Layout) -> Iterator[Finding]:
 # --------------------------------------------------------------------------
 
 
-def inspect(blueprint) -> Report:
+def inspect(blueprint, surface: str | None = None) -> Report:
     """Run every check over a blueprint and collect what they say."""
     layout = Layout(blueprint)
+    layout.surface = surface
     report = Report(entities_checked=len(layout.entities), dataset=active_dataset())
     for run in CHECKS:
         report.findings.extend(run(layout))
