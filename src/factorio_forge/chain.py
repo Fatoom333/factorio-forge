@@ -187,14 +187,16 @@ def _row_counts(machines: int, rows_wanted: int) -> list[int]:
     return [base + (1 if i < extra else 0) for i in range(count)]
 
 
-def _library_stage(index: int, line: bom.MachineLine, tiers: dict[str, str]) -> tuple[Stage | None, list[str]]:
+def _library_stage(
+    index: int, line: bom.MachineLine, tiers: dict[str, str], quality: str | None
+) -> tuple[Stage | None, list[str]]:
     """A stage from a library block of the line's shape, with the recipe swapped in when the shape allows."""
     try:
         choice, said = insert.choose(line.recipe, line.machine, tiers, max(1, line.machines))
         if choice is None:
             return None, said
         pasted = insert.paste(choice.entry, (0, 0), choice.rotate, choice.mirror,
-                              line.recipe if choice.swapped else None, choice.name)
+                              line.recipe if choice.swapped else None, choice.name, quality)
     except (insert.PlanError, OSError) as exc:
         return None, [f"library: {exc}"]
     block = {"library": choice.name, "rotate": choice.rotate}
@@ -215,17 +217,34 @@ def _library_stage(index: int, line: bom.MachineLine, tiers: dict[str, str]) -> 
 def make_stage(index: int, line: bom.MachineLine, spec: request.Spec, tiers: dict[str, str]) -> Stage:
     """One block for a line of the bill: a library block of its shape, or as few rows as keep every machine fed."""
     bonus = _speed_bonus(spec, line.recipe)
+    quality = getattr(spec, "quality", None)
     passed: list[str] = []
     if not bonus:
-        reused, passed = _library_stage(index, line, tiers)
+        reused, passed = _library_stage(index, line, tiers, quality)
         if reused is not None:
             return reused
-    stage = _rows_stage(index, line, bonus, tiers)
+    stage = _rows_stage(index, line, bonus, tiers, quality)
     stage.reuse.extend(f"stage {index}: {why}" for why in passed)
     return stage
 
 
-def _rows_stage(index: int, line: bom.MachineLine, bonus: float, tiers: dict[str, str]) -> Stage:
+def _belt_that_carries(line: bom.MachineLine, bonus: float, quality: str | None, belt: str) -> str:
+    """For a machine that outruns the chain's belt: the slowest belt that keeps one fed, and how to name it."""
+    names = [o.name for o in reversed(request.options("belt", None))]
+    for name in names[names.index(belt):] if belt in names else []:
+        try:
+            layout.row_capacity(line.recipe, line.machine, name, speed_bonus=bonus, quality=quality)
+        except layout.LayoutError:
+            continue
+        if name == belt:
+            return ""  # the belt is not what stops it
+        return f" ({name} would carry it: name it in a request file, \"tiers\": {{\"belt\": \"{name}\"}})"
+    return ""
+
+
+def _rows_stage(
+    index: int, line: bom.MachineLine, bonus: float, tiers: dict[str, str], quality: str | None
+) -> Stage:
     template = {
         "type": "rows", "recipe": line.recipe, "machine": line.machine,
         "belt": tiers["belt"], "inserter": tiers["inserter"], "long_inserter": tiers["long_inserter"],
@@ -238,9 +257,11 @@ def _rows_stage(index: int, line: bom.MachineLine, bonus: float, tiers: dict[str
     for wanted in range(1, machines + 1):
         counts = _row_counts(machines, wanted)
         try:
-            built = rows.build_block(rows.RowBlockSpec(**{k: v for k, v in template.items() if k in fields}, rows=counts))
+            built = rows.build_block(rows.RowBlockSpec(
+                **{k: v for k, v in template.items() if k in fields}, rows=counts, quality=quality))
         except layout.LayoutError as exc:
-            raise ChainError(f"{line.recipe} on {line.machine}: {exc}") from exc
+            hint = _belt_that_carries(line, bonus, quality, tiers["belt"])
+            raise ChainError(f"{line.recipe} on {line.machine}: {exc}{hint}") from exc
         short = [r for r in built.rows if r.capacity and r.machines > r.capacity]
         if not short:
             break
@@ -621,6 +642,8 @@ def to_plan(stages: list[Stage], links: list[Link], feeds: list[Feed], joins: li
         if value:
             plan[key] = value
     plan["tiers"] = tiers
+    if getattr(spec, "quality", None):
+        plan["quality"] = spec.quality
     if spec.effects:
         plan["effects"] = {k: {"speed": v.speed, "productivity": v.productivity, "consumption": v.consumption}
                            for k, v in spec.effects.items()}
@@ -881,6 +904,8 @@ def _spec_from_words(args) -> request.Spec:
         data["boundary"] = [b for b in args.boundary.split(",") if b]
     if args.surface:
         data["surface"] = args.surface
+    if args.quality:
+        data["quality"] = args.quality
     try:
         return request.parse(data)
     except request.RequestError as exc:

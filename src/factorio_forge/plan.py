@@ -35,7 +35,9 @@ makes the next revision of the plan better.
          "onto": {"route": "out/1", "lane": "left"}}
       ],
       "routing": {"margin": 3, "reserve": [[44, -4, 46, 0]], "candidates": 12},
-      "power": {"link": true, "pole": "medium-electric-pole"}   (optional: join the pole networks)
+      "power": {"link": true, "pole": "medium-electric-pole"},  (optional: join the pole networks)
+      "quality": "rare"                                    (optional: of every entity; the same as the
+                                                            request's, when there is one; else normal)
     }
 
 A block may instead be a library block: {"library": "<name>", "at": [x, y], "rotate": 0,
@@ -78,6 +80,7 @@ from draftsman.data import entities as entity_data
 from draftsman.data import items as item_data
 
 from . import fluids, inspection, lanes, layout, power, route, rows
+from . import quality as quality_rules
 from .layout import LayoutError, crafts_per_second
 
 
@@ -242,7 +245,9 @@ def _power_options(plan: dict) -> tuple[bool, str | None]:
     return link, pole
 
 
-def _link_poles(plan: dict, built: list[BuiltBlock], blueprint, pole: str | None) -> power.Link | None:
+def _link_poles(
+    plan: dict, built: list[BuiltBlock], blueprint, pole: str | None, quality: str | None
+) -> power.Link | None:
     """Add the poles `power.link` asks for, on tiles nothing else wants."""
     entities = list(blueprint.entities)
     name = pole or power.default_pole(power.poles_of(entities))
@@ -280,7 +285,7 @@ def _link_poles(plan: dict, built: list[BuiltBlock], blueprint, pole: str | None
             max(t[0] for t in tiles) + around, max(t[1] for t in tiles) + around)
     grid = route.grid_of(entities, area, keep)
     try:
-        return power.link(blueprint, grid, name)
+        return power.link(blueprint, grid, name, quality)
     except power.PowerError as exc:
         raise PlanError(str(exc)) from exc
 
@@ -1249,6 +1254,10 @@ def planned_from_request(plan: dict, plan_path: Path) -> tuple[dict[str, float],
         spec = request.load(path)
     except (OSError, request.RequestError) as exc:
         return {}, [f"request {ref}: {exc}"]
+    ordered = plan.get("quality") if plan.get("quality") != "normal" else None
+    if spec.quality != ordered:
+        raise PlanError(f"request {ref} orders {spec.quality or 'normal'} quality and the plan says "
+                        f"{ordered or 'normal'}: give both the same \"quality\"")
     return _planned_from_spec(spec)
 
 
@@ -1280,7 +1289,8 @@ def planned_from_targets(plan: dict) -> tuple[dict[str, float], list[str]]:
         if not ok:
             raise PlanError(f"{key} must be {shape}, not {value!r}")
     try:
-        spec = request.parse({"targets": raw, **{k: plan[k] for k in ORDER_FIELDS if plan.get(k)}})
+        keys = (*ORDER_FIELDS, "quality")
+        spec = request.parse({"targets": raw, **{k: plan[k] for k in keys if plan.get(k)}})
     except request.RequestError as exc:
         raise PlanError(f"targets: {exc}") from exc
     return _planned_from_spec(spec)
@@ -1352,7 +1362,9 @@ def _out_line_heads(placed: list[rows.Placement], ports: list[rows.Port], belt: 
 
 
 _LIBRARY_FIELDS = {"type", "library", "at", "rotate", "mirror", "recipe", "planned", "id"}
-_BLOCK_FIELDS = set(rows.RowBlockSpec.__dataclass_fields__) | {"type", "per_row", "at", "rotate", "planned", "id"}
+_BLOCK_FIELDS = (set(rows.RowBlockSpec.__dataclass_fields__) - {"quality"}) | {
+    "type", "per_row", "at", "rotate", "planned", "id"
+}
 
 
 def _expand(block: dict):
@@ -1383,6 +1395,10 @@ def build(plan: dict, planned: dict[str, float] | None = None, cache=None) -> Bu
     from . import insert
 
     plan = resolve_block_ids(plan)
+    try:
+        quality = quality_rules.check(plan.get("quality"))
+    except quality_rules.QualityError as exc:
+        raise PlanError(str(exc)) from exc
 
     label = plan.get("label") or "factorio-forge layout"
     blueprint = Blueprint()
@@ -1419,14 +1435,14 @@ def build(plan: dict, planned: dict[str, float] | None = None, cache=None) -> Bu
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
                     raise PlanError(f"block {index}: planned is crafts per second, a number of at least 0")
                 wanted[index] = float(value)
-            pasted = insert.paste_block(block, index)
+            pasted = insert.paste_block(block, index, quality=quality)
             for k, obj in enumerate(pasted.objects):
                 prebuilt[len(placements) + k] = obj
             placements.extend(pasted.placed)
             owner.extend([index] * len(pasted.placed))
             heads.extend(_out_line_heads(pasted.placed, pasted.ports, pasted.prototypes.get("belt")))
             try:
-                per_second = (crafts_per_second(pasted.recipe, pasted.machine) * pasted.machines
+                per_second = (crafts_per_second(pasted.recipe, pasted.machine, quality=quality) * pasted.machines
                               if pasted.recipe and pasted.machine else 0.0)
             except LayoutError:
                 per_second = 0.0
@@ -1445,6 +1461,8 @@ def build(plan: dict, planned: dict[str, float] | None = None, cache=None) -> Bu
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
                 raise PlanError(f"block {index}: planned is crafts per second, a number of at least 0")
             wanted[index] = float(value)
+        if quality:
+            block = {**block, "quality": quality}  # what the block expands to, and so its cache key, depends on it
         try:
             if cache is None:
                 expansion = _expand(block)
@@ -1471,7 +1489,7 @@ def build(plan: dict, planned: dict[str, float] | None = None, cache=None) -> Bu
                 machines=sum(spec.rows),
                 rows=[asdict(r) for r in expanded.rows],
                 ports=[{**asdict(p), "index": j} for j, p in enumerate(ports)],
-                crafts_per_second=crafts_per_second(spec.recipe, spec.machine, spec.speed_bonus) * sum(spec.rows),
+                crafts_per_second=crafts_per_second(spec.recipe, spec.machine, spec.speed_bonus, quality) * sum(spec.rows),
                 notes=list(expanded.notes),
                 prototypes={"belt": spec.belt, "pipe": spec.pipe, "pipe_to_ground": spec.pipe_to_ground},
             )
@@ -1504,8 +1522,11 @@ def build(plan: dict, planned: dict[str, float] | None = None, cache=None) -> Bu
                     kwargs[key] = extra[key]
             blueprint.entities.append(name, **kwargs)
         routes, route_findings = _route_all(plan, built, blueprint, cache)
-        linked = _link_poles(plan, built, blueprint, power_pole) if power_link else None
-        blueprint.generate_power_connections()
+        if quality:
+            for entity in blueprint.entities:
+                entity.quality = quality
+        linked = _link_poles(plan, built, blueprint, power_pole, quality) if power_link else None
+        power.wire_up(blueprint, quality)
     collected.extend(str(w.message) for w in caught)
 
     entities = list(blueprint.entities)

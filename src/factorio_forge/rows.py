@@ -63,6 +63,7 @@ from draftsman.data import recipes as recipe_data
 from . import environment
 from . import fluids as fluid_rules
 from . import layout
+from . import quality as quality_rules
 from .categories import crafts, primary_category
 from .layout import LayoutError
 
@@ -90,6 +91,7 @@ class RowBlockSpec:
     input_belts: int | None = None
     speed_bonus: float = 0.0
     stack_size: int | None = None  # None: each inserter's hand from the player's research
+    quality: str | None = None  # of every building; the plan's, not a block's own
 
 
 @dataclass(frozen=True)
@@ -518,20 +520,19 @@ def _compose(row_type: RowType, count: int, stack: str) -> tuple[list[Line], lis
 # --------------------------------------------------------------------------
 
 
-def _pole_numbers(pole: str) -> tuple[int, int, int, float]:
-    data = entity_data.raw[pole]
+def _pole_numbers(pole: str, quality: str | None = None) -> tuple[int, int, int, float]:
     pw, ph = layout.machine_size(pole)
-    return pw, ph, int(data.get("supply_area_distance") or 0), float(data.get("maximum_wire_distance") or 0)
+    return pw, ph, int(quality_rules.supply_area(pole, quality)), quality_rules.wire_reach(pole, quality)
 
 
-def _pole_interval(pole: str, width: int) -> int:
+def _pole_interval(pole: str, width: int, quality: str | None = None) -> int:
     """Machines between gap columns, so poles standing in them reach and cover.
 
     Consecutive gap poles are `k * width + pole width` apart, which the wire
     must span, and every machine between two of them needs a tile inside one
     supply area. 0 means no interval works.
     """
-    pw, _, span, wire = _pole_numbers(pole)
+    pw, _, span, wire = _pole_numbers(pole, quality)
     best = 0
     for k in range(1, 256):
         if k * width + pw > wire:
@@ -541,13 +542,15 @@ def _pole_interval(pole: str, width: int) -> int:
     return best
 
 
-def _place_poles(pole: str, electric: list, candidates: set) -> tuple[list[tuple[int, int]], int, list[str]]:
+def _place_poles(
+    pole: str, electric: list, candidates: set, quality: str | None = None
+) -> tuple[list[tuple[int, int]], int, list[str]]:
     """Poles on candidate tiles covering every electric entity, bridged into one network.
 
     Returns the poles' top-left tiles, how many separate networks remain, and
     notes.
     """
-    pw, ph, span, wire = _pole_numbers(pole)
+    pw, ph, span, wire = _pole_numbers(pole, quality)
     notes: list[str] = []
 
     def fits(tile):
@@ -675,10 +678,14 @@ def build_block(spec: RowBlockSpec) -> Block:
     if not crafts(machine_entry, recipe_entry):
         category = primary_category(recipe_entry)
         raise LayoutError(f"{spec.machine} does not craft {category!r} recipes like {spec.recipe}")
+    try:
+        spec.quality = quality_rules.check(spec.quality)
+    except quality_rules.QualityError as exc:
+        raise LayoutError(str(exc)) from exc
     if spec.stack not in ("mirror", "repeat") or spec.align not in ("start", "center"):
         raise LayoutError("stack is 'mirror' or 'repeat'; align is 'start' or 'center'")
 
-    solids = layout.solid_flows(spec.recipe, spec.machine, 1, spec.speed_bonus)
+    solids = layout.solid_flows(spec.recipe, spec.machine, 1, spec.speed_bonus, spec.quality)
     if solids:
         _require("transport-belt", spec.belt, "belt")
         _require("inserter", spec.inserter, "inserter")
@@ -693,12 +700,14 @@ def build_block(spec: RowBlockSpec) -> Block:
 
     def capacity_for(share: int) -> layout.RowCapacity:
         if not solids:
-            return layout.row_capacity(spec.recipe, spec.machine, spec.belt or "", speed_bonus=spec.speed_bonus)
+            return layout.row_capacity(
+                spec.recipe, spec.machine, spec.belt or "", speed_bonus=spec.speed_bonus, quality=spec.quality
+            )
         return layout.row_capacity(
             spec.recipe, spec.machine, spec.belt,
             inserter=spec.inserter, long_inserter=spec.long_inserter,
             input_belts=spec.input_belts, rows_per_input_belt=share,
-            stack_size=hands, speed_bonus=spec.speed_bonus,
+            stack_size=hands, speed_bonus=spec.speed_bonus, quality=spec.quality,
         )
 
     alone = capacity_for(1)
@@ -734,7 +743,7 @@ def build_block(spec: RowBlockSpec) -> Block:
     # they are the fallback for rows that leave no room to power or join up
     # any other way.
     intervals = [0]
-    gap = _pole_interval(spec.pole, row_type.width)
+    gap = _pole_interval(spec.pole, row_type.width, spec.quality)
     if gap:
         intervals.append(gap)
     tried: list[tuple[int, int, Block, int]] = []
@@ -919,7 +928,7 @@ def _emit(spec: RowBlockSpec, row_type: RowType, interval: int, alone, shared) -
                 candidates.update((gx + dx, yy) for dx in range(pw) for yy in range(height))
     candidates -= {(p.x + dx, p.y + dy) for p in placements for dx in range(p.width) for dy in range(p.height)}
 
-    spots, pieces, pole_notes = _place_poles(spec.pole, electric, candidates)
+    spots, pieces, pole_notes = _place_poles(spec.pole, electric, candidates, spec.quality)
     for x, yp in spots:
         put(spec.pole, x, yp, width=pw, height=ph)
     notes.extend(pole_notes)

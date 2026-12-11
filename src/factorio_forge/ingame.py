@@ -214,6 +214,12 @@ def test_stub(plan: dict, verdict: Verdict, planned: dict | None = None) -> str:
     reaches a comment, an identifier or a string by concatenation.
     """
     entities, recipes = needed_names(plan, verdict)
+    quality = plan.get("quality")
+    needs_quality = "" if quality in (None, "normal") else (
+        "from factorio_forge import quality as quality_rules\n"
+        f"if {_literal(quality)} not in quality_rules.names():\n"
+        "    pytest.skip('the active game data has no such quality', allow_module_level=True)\n"
+    )
     return (
         "# The game refused this blueprint although forge's own checks passed.\n"
         "# Teach the model what the game knows, then remove the xfail mark.\n"
@@ -234,6 +240,7 @@ def test_stub(plan: dict, verdict: Verdict, planned: dict | None = None) -> str:
         "           + sorted(set(NEEDS_RECIPES) - set(recipe_data.raw)))\n"
         "if _absent:\n"
         "    pytest.skip('the active game data does not know ' + repr(_absent[0]), allow_module_level=True)\n"
+        + needs_quality +
         "\n"
         "\n"
         "@pytest.mark.xfail(strict=True, raises=AssertionError,\n"

@@ -514,6 +514,7 @@ def _cmd_options(args: argparse.Namespace) -> int:
     import math
 
     from . import layout, rows
+    from . import quality as quality_rules
 
     missing = [
         (flag, kind)
@@ -536,20 +537,25 @@ def _cmd_options(args: argparse.Namespace) -> int:
             recipe=args.recipe, machine=args.machine, rows=counts, belt=args.belt,
             inserter=args.inserter, long_inserter=args.long_inserter, pole=args.pole,
             stack=stack, input_belts=args.input_belts, speed_bonus=args.speed_bonus,
-            stack_size=args.stack_size,
+            stack_size=args.stack_size, quality=quality,
         )
 
+    try:
+        quality = quality_rules.check(args.quality)
+    except quality_rules.QualityError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
     hands, hand_note = rows.hand_sizes(spec([1], "mirror"))
     try:
         alone = layout.row_capacity(
             args.recipe, args.machine, args.belt, inserter=args.inserter,
             long_inserter=args.long_inserter, input_belts=args.input_belts,
-            stack_size=hands, speed_bonus=args.speed_bonus,
+            stack_size=hands, speed_bonus=args.speed_bonus, quality=quality,
         )
         shared = layout.row_capacity(
             args.recipe, args.machine, args.belt, inserter=args.inserter,
             long_inserter=args.long_inserter, input_belts=args.input_belts,
-            rows_per_input_belt=2, stack_size=hands, speed_bonus=args.speed_bonus,
+            rows_per_input_belt=2, stack_size=hands, speed_bonus=args.speed_bonus, quality=quality,
         )
     except layout.LayoutError as exc:
         print(str(exc), file=sys.stderr)
@@ -559,7 +565,7 @@ def _cmd_options(args: argparse.Namespace) -> int:
         "recipe": args.recipe,
         "machine": args.machine,
         "machine_size": layout.machine_size(args.machine),
-        "crafts_per_second_each": layout.crafts_per_second(args.recipe, args.machine, args.speed_bonus),
+        "crafts_per_second_each": layout.crafts_per_second(args.recipe, args.machine, args.speed_bonus, quality),
         "per_machine": [f.__dict__ for f in alone.per_machine + alone.fluids_per_machine],
         "row_capacity": {"own_input_belts": alone.per_row, "input_belts_shared": shared.per_row},
         "limit": {"own_input_belts": alone.limit, "input_belts_shared": shared.limit},
@@ -569,6 +575,8 @@ def _cmd_options(args: argparse.Namespace) -> int:
         "stacks": {},
         "suggestions": [],
     }
+    if quality:
+        report["quality"] = quality
     for stack in ("mirror", "repeat"):
         try:
             sample = rows.build_block(spec([2, 2], stack))
@@ -979,6 +987,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--stack-size", type=int, help="inserter hand size (default: from the companion mod's export of research)"
     )
     options.add_argument("--speed-bonus", type=float, default=0.0, help="module/beacon speed, 0.5 = +50%%")
+    options.add_argument("--quality", help="quality of every building (default: normal)")
     options.add_argument("--machines", type=int, help="also suggest row splits for this many machines")
     options.add_argument("--stack", choices=("mirror", "repeat"), default="mirror")
     options.add_argument("--json", action="store_true")
@@ -997,6 +1006,7 @@ def build_parser() -> argparse.ArgumentParser:
     chain_cmd.add_argument("-o", "--output", default="chain-plan.json", help="the plan file to write (default: chain-plan.json)")
     chain_cmd.add_argument("--boundary", help="comma-separated goods that arrive from outside (with item=rate words)")
     chain_cmd.add_argument("--surface", help="the planet or surface (with item=rate words)")
+    chain_cmd.add_argument("--quality", help="quality of every building (with item=rate words; default: normal)")
     chain_cmd.add_argument("--no-build", action="store_true", help="write the plan only")
     chain_cmd.add_argument("--no-render", action="store_true")
     chain_cmd.set_defaults(func=_cmd_chain)

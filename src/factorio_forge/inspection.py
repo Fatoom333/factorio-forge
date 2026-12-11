@@ -40,6 +40,8 @@ from typing import Callable, Iterable, Iterator
 import draftsman.data.entities as entity_data
 from draftsman.data import recipes as recipe_data
 
+from . import quality as quality_rules
+
 # --------------------------------------------------------------------------
 # findings
 # --------------------------------------------------------------------------
@@ -883,7 +885,7 @@ def entities_without_power(layout: Layout) -> Iterator[Finding]:
 
     covered: set[tuple[int, int]] = set()
     for pole in poles:
-        reach = _raw(pole).get("supply_area_distance") or 0
+        reach = quality_rules.supply_area(pole.name, pole.quality)
         px = pole.tile_position.x + pole.tile_width / 2
         py = pole.tile_position.y + pole.tile_height / 2
         # Every tile the supply square touches; floor, not int(): int() rounds
@@ -916,7 +918,7 @@ def isolated_poles(layout: Layout) -> Iterator[Finding]:
     if len(poles) < 2:
         return
     for pole in poles:
-        reach = _raw(pole).get("maximum_wire_distance") or 0
+        reach = quality_rules.wire_reach(pole.name, pole.quality)
         px, py = pole.position.x, pole.position.y
         connected = any(
             other is not pole

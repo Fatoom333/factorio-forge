@@ -21,12 +21,15 @@ falls.
 from __future__ import annotations
 
 import math
+import warnings
 from collections import deque
 from dataclasses import dataclass, field
 
 from draftsman.data import entities as entity_data
+from draftsman.warning import ConnectionDistanceWarning
 
 from . import inspection, layout, route
+from . import quality as quality_rules
 
 COPPER = 5  # the connector id of an electric wire
 
@@ -57,10 +60,9 @@ def _raw(name: str) -> dict:
 
 
 def pole_of(entity) -> PoleInfo:
-    data = _raw(entity.name)
     return PoleInfo(
         entity.name, float(entity.position.x), float(entity.position.y),
-        float(data.get("maximum_wire_distance") or 0), float(data.get("supply_area_distance") or 0),
+        quality_rules.wire_reach(entity.name, entity.quality), quality_rules.supply_area(entity.name, entity.quality),
         int(entity.tile_width), int(entity.tile_height), inspection.Layout.tile_of(entity), entity,
     )
 
@@ -109,6 +111,24 @@ def check_pole(name: str) -> None:
         raise PowerError(f"power: {name} has no wire reach")
 
 
+def wire_up(blueprint, quality: str | None = None) -> None:
+    """The blueprint's copper wires: every two poles within reach of each other.
+
+    draftsman wires by the normal reach, so a quality's longer one is wired here.
+    """
+    if quality is None:
+        blueprint.generate_power_connections()
+        return
+    entities = [e for e in blueprint.entities if getattr(e, "type", "") == "electric-pole"]
+    poles = [pole_of(e) for e in entities]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConnectionDistanceWarning)
+        for i, a in enumerate(poles):
+            for j in range(i + 1, len(poles)):
+                if connects(a, poles[j]):
+                    blueprint.add_power_connection(entities[i], entities[j])
+
+
 # --------------------------------------------------------------------------
 # linking
 # --------------------------------------------------------------------------
@@ -149,7 +169,7 @@ def _near(pole: PoleInfo, reach: float, width: int, height: int) -> list[tuple[i
     return out
 
 
-def link(blueprint, grid: route.Grid, name: str) -> Link:
+def link(blueprint, grid: route.Grid, name: str, quality: str | None = None) -> Link:
     """Add poles until the blueprint's poles are one network, or say what stops it.
 
     Greedy: the biggest network grows by the shortest chain of free tiles that
@@ -158,7 +178,7 @@ def link(blueprint, grid: route.Grid, name: str) -> Link:
     found stands; the count of poles is what is minimal, not their spread.
     """
     check_pole(name)
-    reach = float(_raw(name)["maximum_wire_distance"])
+    reach = quality_rules.wire_reach(name, quality)
     width, height = layout.machine_size(name)
     result = Link(name)
     poles = poles_of(list(blueprint.entities))
@@ -208,7 +228,7 @@ def link(blueprint, grid: route.Grid, name: str) -> Link:
             path.append(cur)
             cur = parent[cur]
         for anchor in reversed(path):
-            entity = blueprint.entities.append(name, tile_position=anchor)
+            entity = blueprint.entities.append(name, tile_position=anchor, quality=quality or "normal")
             info = pole_of(entity)
             info.added = True
             poles.append(info)

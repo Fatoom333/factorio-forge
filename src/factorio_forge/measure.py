@@ -32,6 +32,8 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import quality as quality_rules
+
 # A target counts as met from this share of what was ordered.
 TOLERANCE = 0.95
 # A machine counts as starved, or blocked, when it spent at least this share
@@ -355,6 +357,7 @@ class Comparison:
     refused: dict[str, int]
     surface: dict
     belt_travel_s: float = 0.0  # from the spec: belt travel along the longest chain of routes
+    quality: str | None = None  # from the spec: of the build's machines
 
     @property
     def all_met(self) -> bool:
@@ -381,7 +384,8 @@ def _rows(value) -> list:
     return value if isinstance(value, list) else list(_table(value).values())
 
 
-def compare(result: dict, targets: list[dict] | None = None, belt_travel_s: float = 0.0) -> Comparison:
+def compare(result: dict, targets: list[dict] | None = None, belt_travel_s: float = 0.0,
+            quality: str | None = None) -> Comparison:
     """Ordered against measured, from the parsed ``measure.json``.
 
     ``targets`` are the ordered rates ({"item", "rate"}); without them the
@@ -428,10 +432,11 @@ def compare(result: dict, targets: list[dict] | None = None, belt_travel_s: floa
         sources=_rows(result.get("sources")), produced=produced, consumed=consumed,
         delivered=delivered, problems=[str(p) for p in _rows(result.get("problems"))],
         refused={k: int(v) for k, v in _table(result.get("refused")).items()},
-        surface=_table(result.get("surface")), belt_travel_s=float(belt_travel_s or 0.0))
+        surface=_table(result.get("surface")), belt_travel_s=float(belt_travel_s or 0.0),
+        quality=quality)
 
 
-def craft_chain_s(groups: list[MachineGroup], item: str) -> float | None:
+def craft_chain_s(groups: list[MachineGroup], item: str, quality: str | None = None) -> float | None:
     """Seconds of crafting along the longest chain of recipes that ends in ``item``.
 
     A stage takes its recipe's time over its machine's crafting speed (modules
@@ -445,10 +450,9 @@ def craft_chain_s(groups: list[MachineGroup], item: str) -> float | None:
     stages: dict[str, tuple[float, list[str]]] = {}  # product -> (seconds, ingredient items)
     for g in groups:
         entry = recipe_data.raw.get(g.recipe) if g.recipe else None
-        speed = (entity_data.raw.get(g.name) or {}).get("crafting_speed")
-        if not entry or not speed:
+        if not entry or not (entity_data.raw.get(g.name) or {}).get("crafting_speed"):
             continue
-        seconds = float(entry.get("energy_required", 0.5) or 0.5) / float(speed)
+        seconds = float(entry.get("energy_required", 0.5) or 0.5) / quality_rules.crafting_speed(g.name, quality)
         ingredients = [i.get("name") for i in entry.get("ingredients") or [] if isinstance(i, dict)]
         for product in entry.get("results") or []:
             if isinstance(product, dict) and product.get("name"):
@@ -537,7 +541,7 @@ def warmup_hint(c: Comparison) -> str | None:
         text = f"{t.item}: {_rate(t.measured)} of {_rate(t.ordered)} ordered, every ingredient arrived"
         if waited >= STARVED_SHARE:
             text += f", its machines waited for input {_percent(waited)} of the window"
-        chain = craft_chain_s(c.groups, t.item)
+        chain = craft_chain_s(c.groups, t.item, c.quality)
         if chain is not None:
             text += (f"; filling takes at least ~{chain + c.belt_travel_s:.0f} s (crafting {chain:.0f} s along the "
                      f"longest chain + belt travel {c.belt_travel_s:.0f} s, one craft per stage), in practice more")
@@ -669,6 +673,8 @@ def _cmd_spec(args) -> int:
         spec = build_spec(result.blueprint.to_string(), sources=sources, outputs=outputs, targets=targets,
                           surface=args.surface, warmup_s=args.warmup, measure_s=args.seconds,
                           speed=args.speed, belt_travel_s=belt_travel_s(result.routes))
+        if quality_rules.check(data.get("quality")):
+            spec["quality"] = data["quality"]  # not read by the game, like belt_travel_s
     except (plan.PlanError, MeasureError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
@@ -696,16 +702,17 @@ def _cmd_result(args) -> int:
 
     try:
         result = load_result(Path(args.result))
-        targets, travel = None, 0.0
+        targets, travel, quality = None, 0.0, None
         if args.spec:
             try:
                 spec = json.loads(Path(args.spec).read_text(encoding="utf-8-sig"))
                 targets, travel = spec.get("targets"), spec.get("belt_travel_s") or 0.0
+                quality = quality_rules.check(spec.get("quality"))
             except (OSError, ValueError) as exc:
                 raise MeasureError(f"cannot read the spec {args.spec}: {exc}") from exc
         if args.target:
             targets = [parse_target(t) for t in args.target]
-        comparison = compare(result, targets, travel)
+        comparison = compare(result, targets, travel, quality)
     except MeasureError as exc:
         print(str(exc), file=sys.stderr)
         return 1

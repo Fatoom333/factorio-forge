@@ -37,13 +37,14 @@ from __future__ import annotations
 import copy
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from draftsman.data import entities as entity_data
 from draftsman.data import recipes as recipe_data
 
 from . import layout, rows
+from . import quality as quality_rules
 from .categories import crafts
 from .plan import PlanError
 
@@ -257,8 +258,12 @@ def _flow(recipe: str, machine: str, direction: str, goods: set[str], fluid: boo
 
 
 def paste(entry: dict, at=(0, 0), rotate: int = 0, mirror: bool = False, recipe: str | None = None,
-          name: str | None = None) -> Pasted:
-    """The library entry's entities and ports, mirrored, turned clockwise by `rotate` and with the corner at `at`."""
+          name: str | None = None, quality: str | None = None) -> Pasted:
+    """The library entry's entities and ports, mirrored, turned clockwise by `rotate` and with the corner at `at`.
+
+    With a `quality` every entity gets it and the ports' rates follow the machines' speed; without one the
+    entry's own qualities stay.
+    """
     from draftsman.blueprintable import Blueprint
 
     name = name or entry.get("name") or "?"
@@ -350,6 +355,16 @@ def paste(entry: dict, at=(0, 0), rotate: int = 0, mirror: bool = False, recipe:
             rate = _rescaled(rate, p, old, new, machine, mapping_in if p["dir"] == "in" else mapping_out)
         ports.append(rows.Port(p["kind"], p["dir"], items, px + dx, py + dy, direction, rate))
 
+    if quality:
+        for obj in objects:
+            obj.quality = quality
+        stored = next((e.quality for e in ents if e.name == machine), None)
+        if stored is not None and machine in entity_data.raw:
+            factor = (quality_rules.crafting_speed(machine, quality)
+                      / quality_rules.crafting_speed(machine, stored))
+            ports = [replace(p, rate=p.rate * factor) for p in ports]
+        notes.append(f"made {quality}, port rates scaled to it; whether its belts carry them was not checked")
+
     names = [e.name for e in ents]
     return Pasted(
         entry=name, placed=placed, objects=objects, ports=ports, width=out_w, height=out_h, machine=machine,
@@ -384,7 +399,7 @@ def _is_fluid(recipe: str, good: str, direction: str) -> bool:
     return any(p["name"] == good and p.get("type") == "fluid" for p in parts)
 
 
-def paste_block(block: dict, index: int, directory: Path | None = None) -> Pasted:
+def paste_block(block: dict, index: int, directory: Path | None = None, quality: str | None = None) -> Pasted:
     """A plan's library block, pasted; PlanError (one line, with the block's number) when it cannot be."""
     name = block.get("library")
     try:
@@ -393,7 +408,8 @@ def paste_block(block: dict, index: int, directory: Path | None = None) -> Paste
         if not (isinstance(at, (list, tuple)) and len(at) == 2
                 and all(isinstance(n, int) and not isinstance(n, bool) for n in at)):
             raise PlanError("'at' is [x, y] in whole tiles")
-        return paste(entry, tuple(at), block.get("rotate", 0), block.get("mirror", False), block.get("recipe"), name)
+        return paste(entry, tuple(at), block.get("rotate", 0), block.get("mirror", False), block.get("recipe"), name,
+                     quality)
     except PlanError as exc:
         text = str(exc)
         raise PlanError(text if text.startswith("block ") else f"block {index}: {text}") from exc

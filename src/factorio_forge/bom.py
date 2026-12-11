@@ -78,6 +78,7 @@ from draftsman.data import recipes as recipe_data
 from draftsman.data import resources as resource_data
 from draftsman.data import tiles as tile_data
 
+from . import quality as quality_rules
 from . import surface as surface_rules
 from .categories import crafts, primary_category, recipe_categories
 from .environment import Environment
@@ -145,6 +146,8 @@ class Request:
     # one, everything minable anywhere counts as free -- right for a mod set
     # with a single planet, and the only choice before the surface is known.
     surface: str | None = None
+    # Of the machines; None is normal (see `quality.py`).
+    quality: str | None = None
 
     def effects_for(self, category: str) -> Effects:
         return self.effects.get(category, self.effects.get("*", Effects()))
@@ -506,7 +509,7 @@ def _choose_machine(recipe_name: str, request: Request) -> tuple[str, Ambiguity 
             locked_note = "; none of these can be built with the recipes the export shows enabled"
 
     def speed(name: str) -> float:
-        return float(entity_data.raw[name]["crafting_speed"])
+        return quality_rules.crafting_speed(name, request.quality)
 
     def needs(name: str) -> int:
         return len(running_needs(name, request.surface))
@@ -1110,9 +1113,8 @@ def _machine_seconds(recipe: str, chain: _Chain, request: Request) -> float:
     directly, so a solver minimising this never picks it.
     """
     entry = recipe_data.raw[recipe]
-    machine = entity_data.raw[chain.machine[recipe]]
     effects = request.effects_for(primary_category(entry))
-    speed = machine["crafting_speed"] * (1 + max(effects.speed, SPEED_FLOOR))
+    speed = quality_rules.crafting_speed(chain.machine[recipe], request.quality) * (1 + max(effects.speed, SPEED_FLOOR))
     return float(entry.get("energy_required", 0.5) or 0.5) / speed
 
 
@@ -1199,11 +1201,11 @@ def compute(request: Request) -> BillOfMaterials:
         machine = entity_data.raw[machine_name]
         effects = request.effects_for(category)
 
-        speed = machine["crafting_speed"] * (1 + max(effects.speed, SPEED_FLOOR))
+        speed = quality_rules.crafting_speed(machine_name, request.quality) * (1 + max(effects.speed, SPEED_FLOOR))
         crafts_per_second = speed / float(entry.get("energy_required", 0.5) or 0.5)
         machines = math.ceil(rate / crafts_per_second - 1e-9)
 
-        base_power = _watts(machine.get("energy_usage", 0))
+        base_power = _watts(machine.get("energy_usage", 0)) * quality_rules.energy_multiplier(machine_name, request.quality)
         power = base_power * (1 + max(effects.consumption, CONSUMPTION_FLOOR)) * machines
 
         inputs = {i["name"]: rate * float(i["amount"]) for i in entry.get("ingredients", [])}

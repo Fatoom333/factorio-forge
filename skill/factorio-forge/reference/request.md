@@ -55,7 +55,8 @@ Only `targets` is required:
   "effects": {"*": {"speed": 0, "productivity": 0, "consumption": 0}},
   "plot": {"width": 120, "height": 40},
   "style": ["mirrored rows like their copper block"],
-  "surface": "nauvis"
+  "surface": "nauvis",
+  "quality": "rare"
 }
 ```
 
@@ -76,6 +77,12 @@ Only `targets` is required:
   Age surface conditions). With one surface in the mod set it is assumed;
   with several and none given, the review asks, and until then anything
   minable anywhere counts as free.
+
+- **quality**: of every building (`"rare"`). Only when the player names one;
+  left out it is normal -- ask only if they hint at it. Machine and inserter
+  speeds, pole reach and supply follow it, and every entity carries it. Belts
+  do not get faster. Not covered: making items of a quality, quality modules,
+  mixing qualities; the tools do not check that the player has it unlocked.
 
 ## Review
 

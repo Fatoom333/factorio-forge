@@ -252,7 +252,7 @@ def _flows(machines: list) -> tuple[dict[str, float], dict[str, float]]:
     for entity in machines:
         recipe = recipe_data.raw.get(entity.recipe) or {}
         try:
-            per_second = layout.crafts_per_second(entity.recipe, entity.name, 0.0)
+            per_second = layout.crafts_per_second(entity.recipe, entity.name, 0.0, entity.quality)
         except Exception:  # noqa: BLE001 - a machine the layout code cannot rate adds no rate
             continue
         for part in recipe.get("ingredients") or []:

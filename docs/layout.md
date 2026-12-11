@@ -399,6 +399,9 @@ plus `routing.margin`, at least four tiles). Poles are wired by the same
 generator as the rest, which holds a pole to five wires; if that leaves the
 networks apart the report says so.
 
+An ordered [quality](request.md#quality) lengthens the poles' reach and supply
+area; blocks, `power.link` and the copper wires all use the longer ones.
+
 ## A whole chain from an order
 
 `factorio-forge chain` turns an order into a draft plan for every stage in one

@@ -76,7 +76,8 @@ companion mod itself aside), and every tool says when it is not.
   "effects": {"*": {"speed": 0, "productivity": 0, "consumption": 0}},
   "plot": {"width": 120, "height": 40},
   "style": ["mirrored rows, like the copper block"],
-  "surface": "nauvis"
+  "surface": "nauvis",
+  "quality": "rare"
 }
 ```
 
@@ -96,6 +97,36 @@ plan and for a blueprint string saved to a file.
 - **assumptions**: tiers filled in from what is unlocked, the machine picked
   per category (with an export), researched productivity applied;
 - the **bill of materials**.
+
+## Quality
+
+`"quality": "rare"` orders every building of the design at that quality; left
+out (or `"normal"`), everything is normal. It must be a quality of the active
+profile, otherwise the review, the build and `options` refuse and list the
+ones there are.
+
+With it, the numbers are that quality's, read from the prototypes (a quality
+states only what differs from the engine's defaults, and a machine may state
+its own `crafting_speed_quality_multiplier`):
+
+| What | Engine default at level L | Used by |
+|---|---|---|
+| crafting speed | x (1 + 0.3 L) | machine counts, row capacity, port rates |
+| inserter speed | x (1 + 0.3 L) | inserters per machine |
+| pole wire reach | + 2 L tiles | pole placement, copper wires, `power.link` |
+| pole supply area | + L tiles each way | pole placement, coverage check |
+| crafting machine power | unchanged, unless the machine says `quality_affects_energy_usage` | total power |
+
+Belt speed, underground distances, pipe capacity and an inserter's hand do not
+change, so faster machines and inserters can outrun the same belt: a row holds
+fewer machines, or the build is refused as it would be for any fast machine.
+
+Every entity written to the blueprint carries the quality. It is part of the
+order, not a parameter inside the blueprint. In a plan it is the top-level
+`"quality"`; a plan with a `request` file names the same one as the request.
+Not covered: producing items of a quality, quality modules, recipe quality,
+different qualities within one design, and whether the player has unlocked the
+quality or holds such buildings.
 
 ## Which machine
 

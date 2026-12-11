@@ -54,6 +54,8 @@ from draftsman.data import entities as entity_data
 from draftsman.data import items as item_data
 from draftsman.data import recipes as recipe_data
 
+from . import quality as quality_rules
+
 # Engine constants, not prototype data: a belt lane holds four items per tile,
 # a belt has two lanes, a second has sixty ticks. `speed` in the prototype is
 # tiles per tick.
@@ -170,7 +172,7 @@ def inserter_hand_size(inserter: str, bonuses) -> int:
     return 1 + int(entry.get("stack_size_bonus") or 0) + int(bonuses.get(key, 0))
 
 
-def inserter_rate(inserter: str, stack_size: int = 1) -> float:
+def inserter_rate(inserter: str, stack_size: int = 1, quality: str | None = None) -> float:
     """Items per second at best: one swing per stack, chest to chest.
 
     From a moving belt it is lower; see the module notes. `stack_size` is what
@@ -180,7 +182,7 @@ def inserter_rate(inserter: str, stack_size: int = 1) -> float:
     speed = entry.get("rotation_speed")
     if entry.get("type") != "inserter" or not speed:
         raise LayoutError(f"{inserter!r} is not an inserter in the active data")
-    return _TICKS_PER_SECOND * float(speed) * max(1, stack_size)
+    return _TICKS_PER_SECOND * quality_rules.inserter_speed(inserter, quality) * max(1, stack_size)
 
 
 # --------------------------------------------------------------------------
@@ -188,12 +190,12 @@ def inserter_rate(inserter: str, stack_size: int = 1) -> float:
 # --------------------------------------------------------------------------
 
 
-def crafts_per_second(recipe: str, machine: str, speed_bonus: float = 0.0) -> float:
+def crafts_per_second(recipe: str, machine: str, speed_bonus: float = 0.0, quality: str | None = None) -> float:
     entry = _recipe(recipe)
     machine_entry = _entity(machine)
     if "crafting_speed" not in machine_entry:
         raise LayoutError(f"{machine!r} cannot craft anything in the active data")
-    speed = float(machine_entry["crafting_speed"]) * (1 + max(speed_bonus, -0.8))
+    speed = quality_rules.crafting_speed(machine, quality) * (1 + max(speed_bonus, -0.8))
     return speed / float(entry.get("energy_required", 0.5) or 0.5)
 
 
@@ -205,9 +207,9 @@ def _amount(part: dict) -> float:
     return amount * float(part.get("probability", 1))
 
 
-def _flows(recipe: str, machine: str, count: int, speed_bonus: float, fluid: bool) -> list[Flow]:
+def _flows(recipe: str, machine: str, count: int, speed_bonus: float, fluid: bool, quality: str | None) -> list[Flow]:
     entry = _recipe(recipe)
-    crafts = crafts_per_second(recipe, machine, speed_bonus) * count
+    crafts = crafts_per_second(recipe, machine, speed_bonus, quality) * count
     flows = [
         Flow(i["name"], crafts * _amount(i), "in")
         for i in entry.get("ingredients", [])
@@ -224,18 +226,22 @@ def _flows(recipe: str, machine: str, count: int, speed_bonus: float, fluid: boo
     return flows
 
 
-def solid_flows(recipe: str, machine: str, count: int, speed_bonus: float = 0.0) -> list[Flow]:
+def solid_flows(
+    recipe: str, machine: str, count: int, speed_bonus: float = 0.0, quality: str | None = None
+) -> list[Flow]:
     """Items per second into and out of `count` machines running `recipe`."""
-    return _flows(recipe, machine, count, speed_bonus, fluid=False)
+    return _flows(recipe, machine, count, speed_bonus, fluid=False, quality=quality)
 
 
-def fluid_flows(recipe: str, machine: str, count: int, speed_bonus: float = 0.0) -> list[Flow]:
+def fluid_flows(
+    recipe: str, machine: str, count: int, speed_bonus: float = 0.0, quality: str | None = None
+) -> list[Flow]:
     """Fluid units per second into and out of `count` machines.
 
     Reported, not used to size a row: a pipe's capacity does not shrink with
     the number of machines on it the way a lane's supply does.
     """
-    return _flows(recipe, machine, count, speed_bonus, fluid=True)
+    return _flows(recipe, machine, count, speed_bonus, fluid=True, quality=quality)
 
 
 # --------------------------------------------------------------------------
@@ -316,6 +322,7 @@ def row_capacity(
     rows_per_input_belt: int = 1,
     stack_size: int | dict[str, int] = 1,
     speed_bonus: float = 0.0,
+    quality: str | None = None,
 ) -> RowCapacity:
     """The most machines one row can keep fed and emptied, and what binds it.
 
@@ -329,8 +336,8 @@ def row_capacity(
     def hand(name: str) -> int:
         return stack_size.get(name, 1) if isinstance(stack_size, dict) else stack_size
 
-    per_machine = solid_flows(recipe, machine, 1, speed_bonus)
-    fluids = fluid_flows(recipe, machine, 1, speed_bonus)
+    per_machine = solid_flows(recipe, machine, 1, speed_bonus, quality)
+    fluids = fluid_flows(recipe, machine, 1, speed_bonus, quality)
     inputs = {f.item: f.rate for f in per_machine if f.direction == "in"}
     outputs = [f for f in per_machine if f.direction == "out"]
 
@@ -390,9 +397,9 @@ def row_capacity(
         if inserter is None:
             notes.append("no inserter chosen, so inserter throughput was not checked")
         else:
-            reach_rate = {1: inserter_rate(inserter, hand(inserter))}
+            reach_rate = {1: inserter_rate(inserter, hand(inserter), quality)}
             if long_inserter is not None:
-                reach_rate[2] = inserter_rate(long_inserter, hand(long_inserter))
+                reach_rate[2] = inserter_rate(long_inserter, hand(long_inserter), quality)
             for index, belt_lanes in enumerate(lanes, start=1):
                 # The inserter on this belt carries every ingredient on it. An
                 # ingredient split over two belts is counted on both, which

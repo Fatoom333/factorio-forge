@@ -17,7 +17,8 @@ answer.
       "effects": {"*": {"speed": 0, "productivity": 0, "consumption": 0}},
       "plot": {"width": 120, "height": 40},
       "style": ["mirrored rows, like the copper block"],
-      "surface": "nauvis"
+      "surface": "nauvis",
+      "quality": "rare"
     }
 
 Only `targets` is required. A rate is `per_second` or `per_minute`. What is
@@ -42,6 +43,7 @@ from draftsman.data import fluids as fluid_data
 from draftsman.data import items as item_data
 
 from . import bom, environment, layout, names
+from . import quality as quality_rules
 from . import surface as surfaces
 
 ROLES = ("belt", "inserter", "long_inserter", "pole")
@@ -63,6 +65,7 @@ class Spec:
     plot: dict | None = None
     style: list[str] = field(default_factory=list)
     surface: str | None = None
+    quality: str | None = None  # of every building; None is normal
 
 
 @dataclass
@@ -107,7 +110,7 @@ class Review:
                 "from_elsewhere": self.bill.from_elsewhere,
                 "machine_needs": self.bill.machine_needs,
             }
-        return {
+        out = {
             "ready": self.ready,
             "environment": self.environment_note,
             "surface": self.surface,
@@ -118,6 +121,9 @@ class Review:
             "bonuses": self.bonuses,
             "bill": bill,
         }
+        if self.spec.quality:
+            out["quality"] = self.spec.quality
+        return out
 
 
 # --------------------------------------------------------------------------
@@ -128,7 +134,7 @@ class Review:
 def parse(data: dict) -> Spec:
     if not isinstance(data, dict):
         raise RequestError("a request is a JSON object")
-    known = {"said", "targets", "boundary", "tiers", "machine_choices", "recipe_choices", "effects", "plot", "style", "surface"}
+    known = {"said", "targets", "boundary", "tiers", "machine_choices", "recipe_choices", "effects", "plot", "style", "surface", "quality"}
     unknown = set(data) - known
     if unknown:
         raise RequestError(f"unknown field(s): {', '.join(sorted(unknown))}")
@@ -167,6 +173,7 @@ def parse(data: dict) -> Spec:
         plot=data.get("plot"),
         style=[str(s) for s in data.get("style") or []],
         surface=str(data["surface"]) if data.get("surface") else None,
+        quality=str(data["quality"]) if data.get("quality") not in (None, "", "normal") else None,
     )
 
 
@@ -187,7 +194,7 @@ def _electric(data: dict) -> bool:
     return isinstance(source, dict) and source.get("type") == "electric"
 
 
-def options(role: str, found: environment.Environment | None) -> list[Option]:
+def options(role: str, found: environment.Environment | None, quality: str | None = None) -> list[Option]:
     """Every prototype that can fill a role, best first, marked unlocked or not."""
     bonuses = found.bonuses if found is not None else None
     picked: list[Option] = []
@@ -205,13 +212,13 @@ def options(role: str, found: environment.Environment | None) -> list[Option]:
                 if reach != (1 if role == "inserter" else 2):
                     continue
                 hand = layout.inserter_hand_size(name, bonuses) if bonuses is not None else 1
-                rate = layout.inserter_rate(name, hand)
+                rate = layout.inserter_rate(name, hand, quality)
                 detail = f"hand {hand}, up to {rate:.3g} items/s chest to chest"
                 rank = rate
             elif role == "pole" and kind == "electric-pole":
                 w, h = layout.machine_size(name)
-                supply = float(data.get("supply_area_distance") or 0)
-                wire = float(data.get("maximum_wire_distance") or 0)
+                supply = quality_rules.supply_area(name, quality)
+                wire = quality_rules.wire_reach(name, quality)
                 detail = f"{w}x{h}, supply {supply:g}, wire {wire:g}"
                 # For rows, a pole that fits an arm line and covers most wins.
                 rank = supply + wire / 100 - (10 if (w, h) != (1, 1) else 0)
@@ -248,12 +255,14 @@ def _suggest(name: str, found) -> str:
     return f"; did you mean {shown}? (`factorio-forge find` searches the player's words)"
 
 
-def _machine_question(ambiguity: bom.Ambiguity, bill: bom.BillOfMaterials, surface: str | None) -> str:
+def _machine_question(
+    ambiguity: bom.Ambiguity, bill: bom.BillOfMaterials, surface: str | None, quality: str | None
+) -> str:
     """Which machine, asked rather than assumed when there is no export to say."""
     picked = next(line.machine for line in bill.lines if line.category == ambiguity.subject)
 
     def speed(name: str) -> float:
-        return float(entity_data.raw[name]["crafting_speed"])
+        return quality_rules.crafting_speed(name, quality)
 
     faster = sorted((n for n in ambiguity.candidates if speed(n) > speed(picked)), key=lambda n: (-speed(n), n))
     shown = []
@@ -294,9 +303,20 @@ def review(spec: Spec, found: environment.Environment | None = None, note: str |
         if _kind_of(item) is None:
             result.problems.append(f"boundary {item!r} is not an item or fluid{_suggest(item, found)}")
 
+    quality = None
+    try:
+        quality = quality_rules.check(spec.quality)
+    except quality_rules.QualityError as exc:
+        result.problems.append(str(exc))
+    if quality:
+        result.assumptions.append(
+            f"quality: every building is {quality}; whether the player has unlocked it or holds "
+            "such items is not checked"
+        )
+
     for role in ROLES:
         chosen = spec.tiers.get(role)
-        available = options(role, found)
+        available = options(role, found, quality)
         if chosen is not None:
             match = next((o for o in available if o.name == chosen), None)
             if match is None:
@@ -351,6 +371,7 @@ def review(spec: Spec, found: environment.Environment | None = None, note: str |
             effects=spec.effects,
             environment=found,
             surface=chosen,
+            quality=quality,
         )
         try:
             result.bill = bom.compute(request)
@@ -360,7 +381,7 @@ def review(spec: Spec, found: environment.Environment | None = None, note: str |
     if result.bill is not None:
         for ambiguity in result.bill.ambiguities:
             if ambiguity.kind == "machine" and found is None:
-                result.questions.append(_machine_question(ambiguity, result.bill, chosen))
+                result.questions.append(_machine_question(ambiguity, result.bill, chosen, quality))
                 continue
             result.assumptions.append(
                 f"{ambiguity.kind} for {ambiguity.subject}: {ambiguity.detail} "

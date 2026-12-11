@@ -54,6 +54,10 @@ are sized for the planned flow, and a block planned above its capacity is
 `block-short`. A block's own `"planned"` (crafts/s) is its share of the
 request; the other blocks of that recipe share the rest.
 
+**Quality** is the order's: top-level `"quality": "rare"` in the plan (the
+same value as in its request file, if it names one), `--quality rare` for
+`options` and for `chain` with `item=rate` words. It is not a block field.
+
 ## Design rules, with the reason for each
 
 - **Never plan a row longer than its capacity.** An overfed row looks built
