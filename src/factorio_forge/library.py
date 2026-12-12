@@ -59,6 +59,7 @@ from draftsman.data import entities as entity_data
 from draftsman.data import recipes as recipe_data
 
 from . import fluids, inspection, lanes, layout
+from .categories import expected_amount
 from .inspection import STEP, Layout, Severity
 
 SOURCES = ("player", "forge", "approved")
@@ -237,12 +238,7 @@ def _step(tile, direction: int):
 # --------------------------------------------------------------------------
 
 
-def _amount(part: dict) -> float:
-    if "amount" in part:
-        value = float(part["amount"])
-    else:
-        value = (float(part.get("amount_min", 0)) + float(part.get("amount_max", 0))) / 2
-    return value * float(part.get("probability", 1))
+_amount = expected_amount
 
 
 def _flows(machines: list) -> tuple[dict[str, float], dict[str, float]]:

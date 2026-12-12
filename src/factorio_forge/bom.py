@@ -80,7 +80,7 @@ from draftsman.data import tiles as tile_data
 
 from . import quality as quality_rules
 from . import surface as surface_rules
-from .categories import crafts, primary_category, recipe_categories
+from .categories import crafts, expected_amount, primary_category, recipe_categories
 from .environment import Environment
 
 SPEED_FLOOR = -0.8
@@ -237,19 +237,7 @@ class BillOfMaterials:
 # --------------------------------------------------------------------------
 
 
-def _expected_amount(entry: dict) -> float:
-    """A result's average yield per craft, folding in `probability`.
-
-    `amount` is exact when present; otherwise `amount_min`/`amount_max` bracket
-    a uniform range and the midpoint is used.
-    """
-    if "amount" in entry:
-        amount = float(entry["amount"])
-    else:
-        low = float(entry.get("amount_min", 0))
-        high = float(entry.get("amount_max", low))
-        amount = (low + high) / 2
-    return amount * float(entry.get("probability", 1))
+_expected_amount = expected_amount
 
 
 def _result_entry(recipe: dict, item: str) -> dict | None:

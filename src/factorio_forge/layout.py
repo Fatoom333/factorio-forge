@@ -55,6 +55,7 @@ from draftsman.data import items as item_data
 from draftsman.data import recipes as recipe_data
 
 from . import quality as quality_rules
+from .categories import expected_amount
 
 # Engine constants, not prototype data: a belt lane holds four items per tile,
 # a belt has two lanes, a second has sixty ticks. `speed` in the prototype is
@@ -199,12 +200,7 @@ def crafts_per_second(recipe: str, machine: str, speed_bonus: float = 0.0, quali
     return speed / float(entry.get("energy_required", 0.5) or 0.5)
 
 
-def _amount(part: dict) -> float:
-    if "amount" in part:
-        amount = float(part["amount"])
-    else:
-        amount = (float(part.get("amount_min", 0)) + float(part.get("amount_max", 0))) / 2
-    return amount * float(part.get("probability", 1))
+_amount = expected_amount
 
 
 def _flows(recipe: str, machine: str, count: int, speed_bonus: float, fluid: bool, quality: str | None) -> list[Flow]:
